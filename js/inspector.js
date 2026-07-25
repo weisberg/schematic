@@ -1584,7 +1584,7 @@ function renderHelp(){
         1:N — crow's-foot relation</div>
       <p><b>Shortcuts.</b> <kbd>C</kbd> concept · <kbd>X</kbd> text · <kbd>S</kbd> status ·
       <kbd>N</kbd> note · <kbd>T</kbd> table · <kbd>Del</kbd> delete · <kbd>Ctrl+Z</kbd> undo ·
-      <kbd>F</kbd> fit · <kbd>Shift</kbd>+drag snap.</p>
+      <kbd>F</kbd> fit · <kbd>Shift</kbd>+drag snap · <kbd>Alt</kbd>+drag duplicate.</p>
       <p><b>Save your work.</b> Open, Save, and Save As use local document files. Export offers portable
       JSON, image, SQL, Mermaid, and Markdown formats.</p>
     </div>`;

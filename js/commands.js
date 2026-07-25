@@ -526,7 +526,8 @@ function shortcutCatalog(){
     {id:"escape", keys:"Esc", title:"Close menu or clear selection"},
     {id:"nudge", keys:"Arrow keys", title:"Nudge selected nodes"},
     {id:"nudgeLarge", keys:"Shift+Arrow keys", title:"Nudge selected nodes by 24px"},
-    {id:"spacePan", keys:"Space+drag", title:"Pan the canvas"}
+    {id:"spacePan", keys:"Space+drag", title:"Pan the canvas"},
+    {id:"altDuplicate", keys:"Alt+drag", title:"Duplicate and move selected objects"}
   );
   return rows;
 }

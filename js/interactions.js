@@ -437,6 +437,41 @@ function cleanUpToGrid(){
   }
   render();
 }
+function beginAltDuplicateDrag(activeDrag){
+  const sourceIds = activeDrag.starts.map(start => start.id);
+  const result = duplicateNodesIndependent(sourceIds, 0,
+    {history:false, select:false, render:false});
+  if (!result || !result.nodeIds.length) return false;
+  const idMap = new Map(result.sourceNodeIds.map((id, index) => [id, result.nodeIds[index]]));
+  const primaryId = idMap.get(activeDrag.id);
+  if (!primaryId) return false;
+  activeDrag.id = primaryId;
+  activeDrag.starts = activeDrag.starts.map(start => ({
+    ...start, id:idMap.get(start.id)
+  })).filter(start => !!start.id);
+  activeDrag.selectionIds = activeDrag.selectionIds.map(id => idMap.get(id)).filter(Boolean);
+  setSelection("node", activeDrag.selectionIds.length ? activeDrag.selectionIds : result.nodeIds);
+  const moving = new Set(activeDrag.starts.map(start => start.id));
+  activeDrag.bendStarts = state.edges
+    .filter(edge => (Number.isFinite(edge.orthoX) || Number.isFinite(edge.orthoY)) &&
+      moving.has(edge.from) && moving.has(edge.to))
+    .map(edge => {
+      const endpoints = edgeEndpoints(edge);
+      const bend = endpoints ? orthoEdgeRoute(edge, endpoints.pa, endpoints.pb).bend
+        : {x:edge.orthoX, y:edge.orthoY};
+      return {id:edge.id, x:bend.x, y:bend.y};
+    }).filter(bend => Number.isFinite(bend.x) && Number.isFinite(bend.y));
+  const primary = nodeById(primaryId);
+  activeDrag.primaryRect = typeof nodeVisualRect === "function"
+    ? nodeVisualRect(primary) : nodeRect(primary);
+  activeDrag.targetRects = visibleCanvasNodes().filter(node => !moving.has(node.id))
+    .map(node => typeof nodeVisualRect === "function" ? nodeVisualRect(node) : nodeRect(node));
+  activeDrag.altDuplicated = true;
+  lastPress = null;
+  board.classList.add("duplicating");
+  announce(`Duplicated ${result.nodeIds.length} object${result.nodeIds.length === 1 ? "" : "s"}`);
+  return true;
+}
 
 board.addEventListener("pointerdown", ev => {
   if (ev.button === 2) return;
@@ -698,6 +733,13 @@ board.addEventListener("pointerdown", ev => {
       for (const child of contents) moveIds.add(child.id);
     }
     const ids = [...moveIds];
+    if (ev.altKey && typeof organizationObjectLocked === "function" &&
+        ids.map(nodeById).some(organizationObjectLocked)){
+      drag = null;
+      render();
+      announce("The objects being duplicated include a locked object.");
+      return;
+    }
     const moving = new Set(ids);
     drag = { mode:"node", id, start:w, starts: ids.map(nodeId => {
       const dn = nodeById(nodeId);
@@ -713,7 +755,9 @@ board.addEventListener("pointerdown", ev => {
       primaryRect:typeof nodeVisualRect === "function" ? nodeVisualRect(n) : nodeRect(n),
       targetRects:visibleCanvasNodes().filter(other => !moving.has(other.id))
         .map(other => typeof nodeVisualRect === "function" ? nodeVisualRect(other) : nodeRect(other)),
-      selectionIds:[...selectedIds], shiftToggle:!!ev.shiftKey, wasSelected, moved:false, guides:null };
+      selectionIds:[...selectedIds], shiftToggle:!!ev.shiftKey, wasSelected,
+      altDuplicate:!!ev.altKey, altDuplicated:false, moved:false, guides:null };
+    if (ev.altKey) board.classList.add("duplicating");
     render();
     return;
   }
@@ -759,7 +803,21 @@ board.addEventListener("pointermove", ev => {
     const w = clientToWorld(ev.clientX, ev.clientY);
     if (!drag.moved){
       if (drag.shiftToggle && !drag.wasSelected) setSelection("node", drag.selectionIds);
+      const shouldDuplicate = drag.altDuplicate || ev.altKey;
+      if (shouldDuplicate && typeof organizationObjectLocked === "function" &&
+          drag.starts.map(start => nodeById(start.id)).some(organizationObjectLocked)){
+        drag = null;
+        board.classList.remove("duplicating");
+        render();
+        announce("The objects being duplicated include a locked object.");
+        return;
+      }
       pushHistory();
+      if (shouldDuplicate && !beginAltDuplicateDrag(drag)){
+        drag = null;
+        board.classList.remove("duplicating");
+        return;
+      }
       drag.moved = true;
     }
     const dx = w.x - drag.start.x, dy = w.y - drag.start.y;
@@ -999,7 +1057,7 @@ board.addEventListener("pointerup", ev => {
   } else if (drag.mode === "edge-label"){
     render();
   }
-  board.classList.remove("panning","connecting");
+  board.classList.remove("panning","connecting","duplicating");
   if (typeof historyFinalizePendingTransaction === "function") historyFinalizePendingTransaction();
   drag = null;
 });
@@ -1012,7 +1070,7 @@ board.addEventListener("pointercancel", ev => {
     (drag.mode === "node" && drag.guides) || drag.mode === "guide");
   if (typeof historyFinalizePendingTransaction === "function") historyFinalizePendingTransaction();
   drag = null;
-  board.classList.remove("panning","connecting");
+  board.classList.remove("panning","connecting","duplicating");
   if (redrawDraft) render();
   if (typeof editingClearSnapFeedback === "function") editingClearSnapFeedback();
 });

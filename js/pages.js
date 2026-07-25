@@ -936,19 +936,15 @@ function pagesDeleteRelationshipEverywhere(relationshipId,opts={}){
   announce("Deleted the relationship from the model.");
   return true;
 }
-function pagesDuplicateSelectionIndependent(){
-  const ids = selectionIds("node");
+function pagesDuplicateNodesIndependent(ids, opts = {}){
   if (!ids.length) return false;
-  const originals = new Map(state.nodes.filter(node => ids.includes(node.id)).map(node => [node.id,node]));
-  pushHistory();
-  const result = pastePayload(cloneSelectionPayload(ids),36,false);
+  if (opts.history !== false) pushHistory();
+  const payload = cloneSelectionPayload(ids);
+  const result = pastePayload(payload, Number.isFinite(opts.offset) ? opts.offset : 36, false);
+  result.sourceNodeIds = payload.nodes.map(node => node.id);
   const semanticMap = new Map();
   for (const nodeId of result.nodeIds){
     const node = nodeById(nodeId);
-    const sourceId = [...originals.keys()].find(id => {
-      const source = originals.get(id);
-      return source && source.semanticId === node.semanticId;
-    });
     const oldSemanticId = node.semanticId;
     let semanticId = semanticMap.get(oldSemanticId);
     if (!semanticId){
@@ -970,9 +966,12 @@ function pagesDuplicateSelectionIndependent(){
       toSemanticId:nodeById(edge.to)?.semanticId || old.toSemanticId
     });
   }
-  setSelection("node",result.nodeIds);
-  render();
+  if (opts.select !== false) setSelection("node",result.nodeIds);
+  if (opts.render !== false) render();
   return result;
+}
+function pagesDuplicateSelectionIndependent(){
+  return pagesDuplicateNodesIndependent(selectionIds("node"));
 }
 function pagesPastePayload(payload,mode="reuse",opts={}){
   if(!payload||!Array.isArray(payload.nodes)||!payload.nodes.length)return false;

@@ -1286,6 +1286,110 @@ if (process.argv.includes("--api-surface")){
     assert.strictEqual(node.y % 24, 0, "persistent snap still aligns y without Shift");
   }
 
+  /* Alt+drag duplicates once, then hands live modifiers back to the drag */
+  {
+    const { window } = makeDom();
+    const T = window.__T, doc = window.document, board = doc.getElementById("board");
+    T.importDocText(JSON.stringify({version:1, nextId:2, edges:[], nodes:[
+      {id:"n1", type:"concept", x:61, y:70, title:"Copy me", notes:"", color:"#FFE9A8"}
+    ]}));
+    T.setView({x:0, y:0, k:1});
+    const original = T.state.nodes[0];
+    const originalPosition = {x:original.x, y:original.y};
+    const beforeDepth = T.undoDepth;
+    let group = doc.querySelector('[data-node="n1"]');
+
+    firePointer(window, group, "pointerdown", {clientX:66, clientY:75, altKey:true});
+    assert.strictEqual(T.state.nodes.length, 1, "Alt press alone does not duplicate before movement");
+    assert(board.classList.contains("duplicating"), "Alt press shows copy cursor feedback");
+    firePointer(window, board, "pointerup", {clientX:66, clientY:75, altKey:false});
+    assert.strictEqual(T.state.nodes.length, 1, "Alt-click without a drag leaves the document unchanged");
+    assert.strictEqual(T.undoDepth, beforeDepth, "Alt-click without a drag does not create history");
+    assert(!board.classList.contains("duplicating"), "copy cursor feedback clears after Alt-click");
+
+    group = doc.querySelector('[data-node="n1"]');
+    firePointer(window, group, "pointerdown", {clientX:66, clientY:75, altKey:true});
+    firePointer(window, board, "pointermove",
+      {clientX:103, clientY:106, altKey:false, shiftKey:true});
+    assert.strictEqual(T.state.nodes.length, 2, "first Alt-drag movement creates exactly one duplicate");
+    const duplicateId = T.selection.ids[0];
+    let duplicate = T.state.nodes.find(node => node.id === duplicateId);
+    assert(duplicate && duplicate.id !== original.id, "the new duplicate becomes the active selection");
+    assert.deepStrictEqual({x:original.x, y:original.y}, originalPosition,
+      "Alt-drag leaves the source object in its original position");
+    assert.strictEqual(duplicate.x % 24, 0,
+      "Shift can grid-snap x after Alt is released during the same drag");
+    assert.strictEqual(duplicate.y % 24, 0,
+      "Shift can grid-snap y after Alt is released during the same drag");
+    assert.strictEqual(T.undoDepth, beforeDepth + 1, "Alt-drag creates one history entry");
+
+    firePointer(window, board, "pointermove",
+      {clientX:91, clientY:96, altKey:false, shiftKey:false});
+    assert.strictEqual(T.state.nodes.length, 2,
+      "later movements do not create additional duplicates");
+    duplicate = T.state.nodes.find(node => node.id === duplicateId);
+    assert(duplicate.x % 24 !== 0 || duplicate.y % 24 !== 0,
+      "releasing Shift restores fine positioning for the duplicate");
+    firePointer(window, board, "pointerup", {clientX:91, clientY:96});
+    assert(!board.classList.contains("duplicating"), "copy cursor feedback clears after drop");
+    assert.strictEqual(T.selection.ids[0], duplicateId, "the dropped duplicate remains selected");
+
+    T.undo();
+    assert.strictEqual(T.state.nodes.length, 1, "one undo removes the duplicate and its drag");
+    assert.deepStrictEqual(
+      {x:T.state.nodes[0].x, y:T.state.nodes[0].y}, originalPosition,
+      "undo restores the untouched source object");
+  }
+
+  /* Alt may be pressed after pointerdown; multi-object copies preserve internal links */
+  {
+    const { window } = makeDom();
+    const T = window.__T, doc = window.document, board = doc.getElementById("board");
+    T.importDocText(JSON.stringify({version:1, nextId:4, nodes:[
+      {id:"n1", type:"concept", x:60, y:80, title:"Source", notes:"", color:"#FFE9A8"},
+      {id:"n2", type:"concept", x:300, y:80, title:"Target", notes:"", color:"#CFE8FF"}
+    ], edges:[
+      {id:"e1", from:"n1", to:"n2", kind:"link", label:"Depends on",
+       routing:"ortho", orthoX:220, orthoY:110}
+    ]}));
+    T.setView({x:0, y:0, k:1});
+    T.setSelection("node", ["n1", "n2"]);
+    T.render();
+    const beforeDepth = T.undoDepth;
+    const originalPositions = new Map(T.state.nodes.map(node => [node.id, {x:node.x, y:node.y}]));
+    const group = doc.querySelector('[data-node="n1"]');
+
+    firePointer(window, group, "pointerdown", {clientX:65, clientY:85, altKey:false});
+    firePointer(window, board, "pointermove", {clientX:125, clientY:145, altKey:true});
+    assert.strictEqual(T.state.nodes.length, 4,
+      "pressing Alt before the first movement duplicates the full selection");
+    assert.strictEqual(T.state.edges.length, 2,
+      "duplicating a linked selection creates one internal link copy");
+    const duplicateIds = new Set(T.selection.ids);
+    assert.strictEqual(duplicateIds.size, 2, "both duplicates become selected");
+    const duplicateEdge = T.state.edges.find(edge => edge.id !== "e1");
+    assert(duplicateIds.has(duplicateEdge.from) && duplicateIds.has(duplicateEdge.to),
+      "the copied link connects only the copied objects");
+    assert.deepStrictEqual(
+      T.state.nodes.filter(node => originalPositions.has(node.id))
+        .map(node => [node.id, {x:node.x, y:node.y}]),
+      T.state.nodes.filter(node => originalPositions.has(node.id))
+        .map(node => [node.id, originalPositions.get(node.id)]),
+      "the original linked objects remain unchanged");
+
+    firePointer(window, board, "pointermove", {clientX:145, clientY:165, altKey:false});
+    firePointer(window, board, "pointerup", {clientX:145, clientY:165});
+    assert.strictEqual(T.state.nodes.length, 4,
+      "releasing Alt keeps moving the same two duplicates");
+    assert.strictEqual(T.state.edges.length, 2,
+      "modifier handoff never creates a second copied link");
+    assert.strictEqual(T.undoDepth, beforeDepth + 1,
+      "the multi-object duplicate drag remains a single undo step");
+    T.undo();
+    assert.strictEqual(T.state.nodes.length, 2, "undo removes both duplicates");
+    assert.strictEqual(T.state.edges.length, 1, "undo removes the duplicated internal link");
+  }
+
   /* SCH-081 — nearby objects expose edge/center guides and capture matching axes */
   {
     const { window } = makeDom();
