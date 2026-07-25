@@ -336,6 +336,7 @@
   svg#board text{pointer-events:none}
   svg#board.panning{cursor:grabbing}
   svg#board.connecting{cursor:crosshair}
+  svg#board.duplicating{cursor:copy}
   .fieldhandle{opacity:0;transition:opacity .12s}
   g[data-node]:hover .fieldhandle{opacity:1}
   svg#board.connecting .fieldhandle{opacity:1}

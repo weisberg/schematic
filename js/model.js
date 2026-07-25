@@ -144,13 +144,26 @@ function deleteSelection(){
 function duplicateSelection(){
   const ids = selectionIds("node");
   if (!ids.length) return;
+  return duplicateNodesIndependent(ids);
+}
+function duplicateNodesIndependent(ids, offset = 36, opts = {}){
+  const sourceIds = [...new Set(ids || [])].filter(id => !!nodeById(id));
+  if (!sourceIds.length) return false;
+  if (typeof organizationObjectLocked === "function" &&
+      sourceIds.map(nodeById).some(organizationObjectLocked)){
+    announce("The objects being duplicated include a locked object.");
+    return false;
+  }
   if (typeof organizationMutationGuard === "function" && !organizationMutationGuard()) return false;
-  if (typeof pagesDuplicateSelectionIndependent === "function")
-    return pagesDuplicateSelectionIndependent();
-  pushHistory();
-  const result = pastePayload(cloneSelectionPayload(ids), 36, false);
-  setSelection("node", result.nodeIds);
-  render();
+  if (typeof pagesDuplicateNodesIndependent === "function")
+    return pagesDuplicateNodesIndependent(sourceIds, {offset, ...opts});
+  if (opts.history !== false) pushHistory();
+  const payload = cloneSelectionPayload(sourceIds);
+  const result = pastePayload(payload, offset, false);
+  result.sourceNodeIds = payload.nodes.map(node => node.id);
+  if (opts.select !== false) setSelection("node", result.nodeIds);
+  if (opts.render !== false) render();
+  return result;
 }
 function cloneSelectionPayload(ids){
   const nodeIds = new Set(ids);
