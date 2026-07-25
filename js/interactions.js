@@ -953,6 +953,7 @@ board.addEventListener("pointerup", ev => {
     render();
   } else if (drag.mode === "marquee"){
     draftLayer.innerHTML = "";
+    const focusCanvas = !drag.moved;
     if (drag.moved){
       const r = rectFromPoints(drag.start, drag.current);
       const ids = typeof editingSpatialSelectionIds === "function"
@@ -965,6 +966,10 @@ board.addEventListener("pointerup", ev => {
       if (drag.operation === "replace") clearSelection();
     }
     render();
+    /* A plain background click is also the user's way back into canvas
+       keyboard mode. Without this, focus falls through to the document body
+       and canvas-only Tab / Enter behavior becomes unpredictable. */
+    if (focusCanvas) board.focus();
   } else if (drag.mode === "connect"){
     draftLayer.innerHTML = "";
     const w = clientToWorld(ev.clientX, ev.clientY);
@@ -1386,6 +1391,9 @@ function closeInlineEditor(commit){
           styleMarkComponentOverride(target,"label",true);
       }
       render();
+      if (editor.kind === "node") announce(`Renamed ${target.type} to ${value || "Untitled"}`);
+      else if (editor.kind === "row") announce(`Updated item to ${value || "Untitled"}`);
+      else announce(value ? `Updated link label to ${value}` : "Cleared link label");
     }
   }
 }

@@ -519,6 +519,27 @@
   .helper{font-size:12px;color:var(--muted);line-height:1.5}
   .helper kbd{font-family:var(--mono);font-size:10.5px;background:#F0F3F6;border:1px solid var(--line);
               border-bottom-width:2px;border-radius:4px;padding:1px 5px}
+  :root[data-theme=dark] .helper kbd{background:var(--control)}
+  .inspector-start{display:flex;flex-direction:column;gap:12px}
+  .inspector-start-card{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--line);
+                        border-radius:11px;background:linear-gradient(145deg,var(--accent-soft),var(--panel) 72%)}
+  .inspector-start-eyebrow{color:var(--accent);font-family:var(--mono);font-size:9.5px;font-weight:700;
+                           letter-spacing:.09em}
+  .inspector-start-card h3{color:var(--ink);font-size:16px;line-height:1.2}
+  .inspector-start-card p{color:var(--ink-2);line-height:1.45}
+  .inspector-start-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:2px}
+  .inspector-start-actions .primary{grid-column:1/-1;min-height:34px}
+  .inspector-start-actions button:not(.primary){min-width:0;padding-inline:7px}
+  .inspector-fit-action{align-self:flex-start;padding:4px 1px;color:var(--accent)}
+  .inspector-start-tip{padding:0 2px;color:var(--ink-2)}
+  .inspector-help-details{border-top:1px solid var(--line);padding-top:9px}
+  .inspector-help-details>summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;
+                                  color:var(--ink-2);font-size:12px;font-weight:650;list-style:none}
+  .inspector-help-details>summary::-webkit-details-marker{display:none}
+  .inspector-help-details>summary::after{content:"›";color:var(--muted);font-size:17px;line-height:1;
+                                         transform:rotate(90deg);transition:transform .12s}
+  .inspector-help-details[open]>summary::after{transform:rotate(-90deg)}
+  .inspector-help-details-body{display:flex;flex-direction:column;gap:9px;padding-top:10px}
   .lint-list{display:flex;flex-direction:column;gap:6px;padding:12px 18px;overflow:auto}
   .lint-row{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;
             border:1px solid var(--line);border-radius:6px;background:var(--control);padding:8px 10px}
