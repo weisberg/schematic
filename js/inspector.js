@@ -1523,37 +1523,72 @@ function renderItemEditor(n){
 }
 
 function renderHelp(){
+  const empty = state.nodes.length === 0 && state.edges.length === 0;
   const h = document.createElement("div");
-  h.className = "helper";
-  h.innerHTML = `
-    <p><b>Flexible primitives, one canvas.</b><br>
-    Concepts sketch the business thinking, plain text adds titles and labels, status nodes show progress,
-    rich notes preserve formatted context, tables carry the data model, and to-do lists track the work. Link them freely — a label, note, or idea
-    can point at an entity, an exact column, or the task that will deliver it.</p>
-    <p style="margin-top:10px"><b>Field-level connections.</b><br>
-    Hover a table to reveal ○ handles on each field row. Drag from a row to another
-    field or node — drop-target rows highlight as you go. Field-bound relations export
-    as exact <span style="font-family:var(--mono);font-size:11px">FOREIGN KEY</span> constraints.
-    Dragging between an FK column and a PK column auto-orients the relation.</p>
-    <div class="legendrow">
-      <svg width="46" height="16"><line x1="2" y1="8" x2="44" y2="8" stroke="#98A5B3" stroke-width="1.7" stroke-dasharray="5 5"/></svg>
-      link — freeform mind-map edge</div>
-    <div class="legendrow">
-      <svg width="46" height="16"><line x1="8" y1="8" x2="38" y2="8" stroke="#33475C" stroke-width="1.7"/>
-      <line x1="10" y1="3" x2="10" y2="13" stroke="#33475C" stroke-width="1.6"/>
-      <line x1="36" y1="8" x2="44" y2="3" stroke="#33475C" stroke-width="1.6"/>
-      <line x1="36" y1="8" x2="44" y2="8" stroke="#33475C" stroke-width="1.6"/>
-      <line x1="36" y1="8" x2="44" y2="13" stroke="#33475C" stroke-width="1.6"/></svg>
-      1:N — crow's-foot relation</div>
-    <p style="margin-top:12px"><b>Shortcuts</b><br>
-    <kbd>C</kbd> concept · <kbd>X</kbd> plain text · <kbd>S</kbd> status · <kbd>N</kbd> note · <kbd>T</kbd> table · <kbd>⇥ Tab</kbd> linked child ·
-    <kbd>Del</kbd> delete · <kbd>Ctrl+Z</kbd> undo · <kbd>Ctrl+D</kbd> duplicate ·
-    <kbd>F</kbd> fit · <kbd>Shift</kbd>+drag snap · arrows nudge</p>
-    <p style="margin-top:12px"><b>Type &amp; color</b><br>
-    Select a node to set fill, <b>text size</b>, and <b>text color</b> in this panel — or right-click for the same. Nodes grow to fit larger text.</p>
-    <p style="margin-top:12px"><b>Persistence</b><br>
-    Use <b>Open</b>, <b>Save</b>, and <b>Save As</b> for local document workflow. Unsupported browsers fall back to <b>JSON ↓</b> downloads and <b>Import</b> uploads.
-    <b>SQL</b> drafts CREATE TABLE statements from table nodes and 1:N edges.</p>`;
+  h.className = "helper inspector-start";
+
+  const card = document.createElement("section");
+  card.className = "inspector-start-card";
+  const eyebrow = document.createElement("span");
+  eyebrow.className = "inspector-start-eyebrow";
+  eyebrow.textContent = empty ? "NEW CANVAS" : "CANVAS";
+  const title = document.createElement("h3");
+  title.textContent = empty ? "Start with the main idea" : "Keep building";
+  const intro = document.createElement("p");
+  intro.textContent = empty
+    ? "Create a central concept, name it, then add linked branches with Tab or the Add child action."
+    : "Select an item to inspect it, or add another idea without leaving the canvas.";
+  const primary = mkBtn(empty ? "Create central idea" : "Add concept",
+    () => executeCommand("addConcept", {source:"inspector-start"}), "primary");
+  primary.id = "inspectorStartConcept";
+  primary.setAttribute("aria-label", empty ? "Create a central concept node" : "Add a concept node");
+  const actions = document.createElement("div");
+  actions.className = "inspector-start-actions";
+  actions.appendChild(primary);
+  actions.appendChild(mkBtn("Add text",
+    () => executeCommand("addText", {source:"inspector-start"})));
+  actions.appendChild(mkBtn("Add note",
+    () => executeCommand("addNote", {source:"inspector-start"})));
+  card.append(eyebrow, title, intro, actions);
+  h.appendChild(card);
+
+  if (!empty){
+    const fit = mkBtn("Fit diagram", () => executeCommand("fit", {source:"inspector-start"}), "ghost");
+    fit.classList.add("inspector-fit-action");
+    h.appendChild(fit);
+  }
+
+  const tip = document.createElement("p");
+  tip.className = "inspector-start-tip";
+  tip.innerHTML = `<b>Mind-map flow:</b> select an idea, press <kbd>Tab</kbd>, type the branch name, then press <kbd>Enter</kbd>.`;
+  h.appendChild(tip);
+
+  const details = document.createElement("details");
+  details.className = "inspector-help-details";
+  details.innerHTML = `
+    <summary>Canvas basics &amp; shortcuts</summary>
+    <div class="inspector-help-details-body">
+      <p><b>Flexible primitives.</b> Concepts sketch ideas; text adds titles; status nodes show progress;
+      notes preserve context; tables model data; and to-do lists track work.</p>
+      <p><b>Connect items.</b> Drag a node's ○ handle to another item. On tables, row handles create
+      field-level relationships and PK/FK links orient automatically.</p>
+      <div class="legendrow">
+        <svg width="46" height="16"><line x1="2" y1="8" x2="44" y2="8" stroke="#98A5B3" stroke-width="1.7" stroke-dasharray="5 5"/></svg>
+        link — freeform relationship</div>
+      <div class="legendrow">
+        <svg width="46" height="16"><line x1="8" y1="8" x2="38" y2="8" stroke="#33475C" stroke-width="1.7"/>
+        <line x1="10" y1="3" x2="10" y2="13" stroke="#33475C" stroke-width="1.6"/>
+        <line x1="36" y1="8" x2="44" y2="3" stroke="#33475C" stroke-width="1.6"/>
+        <line x1="36" y1="8" x2="44" y2="8" stroke="#33475C" stroke-width="1.6"/>
+        <line x1="36" y1="8" x2="44" y2="13" stroke="#33475C" stroke-width="1.6"/></svg>
+        1:N — crow's-foot relation</div>
+      <p><b>Shortcuts.</b> <kbd>C</kbd> concept · <kbd>X</kbd> text · <kbd>S</kbd> status ·
+      <kbd>N</kbd> note · <kbd>T</kbd> table · <kbd>Del</kbd> delete · <kbd>Ctrl+Z</kbd> undo ·
+      <kbd>F</kbd> fit · <kbd>Shift</kbd>+drag snap.</p>
+      <p><b>Save your work.</b> Open, Save, and Save As use local document files. Export offers portable
+      JSON, image, SQL, Mermaid, and Markdown formats.</p>
+    </div>`;
+  h.appendChild(details);
   appendInspector(h);
 }
 

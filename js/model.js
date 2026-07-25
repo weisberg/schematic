@@ -639,5 +639,9 @@ function addChildConcept(){
   state.edges.push(edge);
   setSelection("node", n.id);
   render();
-  focusTitleInput();
+  /* Child creation is the primary mind-map loop. Keep naming beside the new
+     node so users can type immediately without shifting attention to the
+     inspector on every branch. */
+  if (typeof startInlineEditor === "function") startInlineEditor("node", n.id);
+  else focusTitleInput();
 }

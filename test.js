@@ -5619,6 +5619,61 @@ if (process.argv.includes("--api-surface")){
       "I shortcut is registered in the cheat sheet");
   }
 
+  /* Mind-map creation keeps the user in context and gives blank canvases a clear first action. */
+  {
+    const { window } = makeDom();
+    const T = window.__T, doc = window.document;
+    T.importDocText(JSON.stringify({version:1,nextId:1,nodes:[],edges:[]}));
+    T.clearSelection();
+    T.render();
+
+    const starter = doc.getElementById("inspectorStartConcept");
+    const help = doc.querySelector(".inspector-help-details");
+    assert(starter && /central idea/i.test(starter.textContent),
+      "blank inspector offers a clear central-idea action");
+    assert(help && !help.open,
+      "long-form canvas guidance starts collapsed instead of filling the inspector");
+    starter.click();
+    await delay(10);
+    assert.strictEqual(T.state.nodes.length, 1,
+      "the inspector start action creates exactly one concept");
+    assert.strictEqual(doc.activeElement.id, "titleInput",
+      "the first concept is immediately ready to name");
+
+    const parent = T.state.nodes[0];
+    const childAction = [...doc.querySelectorAll("#inspBody button")]
+      .find(button => button.textContent === "Add child");
+    assert(childAction, "selected concept exposes the linked-child action");
+    childAction.click();
+    const editor = doc.querySelector(".inline-editor");
+    assert(editor && doc.activeElement === editor,
+      "a linked child opens an in-place title editor beside the new node");
+    editor.value = "Audience";
+    editor.dispatchEvent(new window.KeyboardEvent("keydown",
+      {key:"Enter",bubbles:true,cancelable:true}));
+    const child = T.state.nodes.find(node => node.id !== parent.id);
+    assert(child && child.title === "Audience",
+      "Enter commits the child name without an inspector round-trip");
+    assert(/Renamed concept to Audience/.test(doc.getElementById("liveStatus").textContent),
+      "in-place naming announces the committed name instead of the stale placeholder");
+    assert(T.state.edges.some(edge => edge.from === parent.id && edge.to === child.id),
+      "rapid child naming preserves the linked mind-map structure");
+    assert(JSON.parse(T.serializeDocument()).nodes.some(node => node.title === "Audience"),
+      "the in-place child name persists in the document");
+  }
+
+  /* A plain blank-canvas click restores canvas keyboard mode. */
+  {
+    const { window } = makeDom();
+    const doc = window.document;
+    const board = doc.getElementById("board");
+    const background = doc.querySelector("[data-bg]");
+    firePointer(window, background, "pointerdown", {clientX:4,clientY:4});
+    firePointer(window, background, "pointerup", {clientX:4,clientY:4});
+    assert.strictEqual(doc.activeElement, board,
+      "blank-canvas click returns focus to the keyboard-operable board");
+  }
+
   /* inspector preference survives reload; storage failures degrade gracefully */
   {
     const { window } = makeDom({ storageSeed: {
