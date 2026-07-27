@@ -13,7 +13,7 @@
 <title>Schematic — Mind Map + Data Model Canvas</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1.47.0">
+<link rel="stylesheet" href="styles.css?v=1.50.0">
 </head>
 <body>
 <noscript>
@@ -32,8 +32,11 @@
     <div class="quick-access" role="toolbar" aria-label="Canvas controls">
       <button id="btnFit" data-command="fit"><span data-command-label>Fit</span></button>
       <button id="btnInspector" data-command="toggleInspector" aria-pressed="true"><span data-command-label>Inspector</span></button>
-      <button id="btnRibbonToggle" class="ribbon-toggle" type="button" aria-controls="ribbonPanels"
-              aria-expanded="true" title="Collapse the ribbon">Collapse ribbon</button>
+      <button id="btnRibbonToggle" class="ribbon-toggle" type="button" aria-controls="appRibbon"
+              aria-expanded="true" aria-label="Hide ribbon" title="Hide ribbon">
+        <span class="ribbon-toggle-icon" aria-hidden="true">▴</span>
+        <span data-ribbon-toggle-label>Hide ribbon</span>
+      </button>
     </div>
   </div>
 
@@ -45,6 +48,10 @@
               aria-selected="false" tabindex="-1">Insert</button>
       <button id="btnArrangeMenu" role="tab" data-ribbon-tab="arrange" aria-controls="arrangeMenu"
               aria-selected="false" tabindex="-1">Arrange</button>
+      <button id="ribbonTabLayout" role="tab" data-ribbon-tab="layout" aria-controls="ribbonPanelLayout"
+              aria-selected="false" tabindex="-1">Layout</button>
+      <button id="ribbonTabTransform" role="tab" data-ribbon-tab="transform" aria-controls="ribbonPanelTransform"
+              aria-selected="false" tabindex="-1">Transform</button>
       <button id="ribbonTabModel" role="tab" data-ribbon-tab="model" aria-controls="ribbonPanelModel"
               aria-selected="false" tabindex="-1">Model</button>
       <button id="ribbonTabView" role="tab" data-ribbon-tab="view" aria-controls="ribbonPanelView"
@@ -144,15 +151,6 @@
 
       <section class="ribbon-panel" id="arrangeMenu" role="tabpanel" data-ribbon-panel="arrange"
                aria-labelledby="btnArrangeMenu" hidden>
-        <div class="ribbon-group" aria-label="Layout">
-          <span class="ribbon-group-label">Layout</span>
-          <div class="ribbon-command-grid">
-            <button id="btnLayoutTree" data-command="layoutTree"><span data-command-label>Tree</span></button>
-            <button id="btnLayoutSchema" data-command="layoutSchema"><span data-command-label>Schema</span></button>
-            <button id="btnCleanup" data-command="cleanupGrid"><span data-command-label>Clean up</span></button>
-            <button id="btnSnap" data-command="toggleSnap" aria-pressed="false"><span data-command-label>Snap to grid</span></button>
-          </div>
-        </div>
         <div class="ribbon-group" data-ribbon-group="align" aria-label="Align">
           <span class="ribbon-group-label">Align</span>
           <div class="ribbon-command-grid compact">
@@ -164,18 +162,14 @@
             <button id="btnAlignRight" data-command="alignRight"><span data-command-label>Right</span></button>
           </div>
         </div>
-        <div class="ribbon-group ribbon-low-priority" aria-label="Distribute and size">
-          <span class="ribbon-group-label">Distribute and size</span>
+        <div class="ribbon-group ribbon-low-priority" data-ribbon-group="distribute" aria-label="Distribute">
+          <span class="ribbon-group-label">Distribute</span>
           <div class="ribbon-command-grid">
             <button id="menuDistributeHorizontal" data-command="distributeHorizontal"><span data-command-label>Distribute H</span></button>
             <button id="menuDistributeVertical" data-command="distributeVertical"><span data-command-label>Distribute V</span></button>
-            <button id="menuResetSize" data-command="resetSize"><span data-command-label>Reset size</span></button>
-            <button id="menuWidthSmallest" data-command="widthSmallest"><span data-command-label>Smallest width</span></button>
-            <button id="menuWidthLargest" data-command="widthLargest"><span data-command-label>Largest width</span></button>
-            <button id="menuWidthAverage" data-command="widthAverage"><span data-command-label>Average width</span></button>
           </div>
         </div>
-        <div class="ribbon-group ribbon-low-priority" aria-label="Order">
+        <div class="ribbon-group ribbon-low-priority" data-ribbon-group="order" aria-label="Order">
           <span class="ribbon-group-label">Order</span>
           <div class="ribbon-command-grid">
             <button id="menuBringFront" data-command="bringFront"><span data-command-label>Bring to front</span></button>
@@ -187,12 +181,43 @@
           <div class="ribbon-overflow-panel">
             <button data-command="distributeHorizontal"><span data-command-label>Distribute horizontally</span></button>
             <button data-command="distributeVertical"><span data-command-label>Distribute vertically</span></button>
+            <button data-command="bringFront"><span data-command-label>Bring to front</span></button>
+            <button data-command="sendBack"><span data-command-label>Send to back</span></button>
+          </div>
+        </details>
+      </section>
+
+      <section class="ribbon-panel" id="ribbonPanelLayout" role="tabpanel" data-ribbon-panel="layout"
+               aria-labelledby="ribbonTabLayout" hidden>
+        <div class="ribbon-group" data-ribbon-group="automatic-layout" aria-label="Automatic layout">
+          <span class="ribbon-group-label">Automatic layout</span>
+          <div class="ribbon-command-grid">
+            <button id="btnLayoutTree" data-command="layoutTree"><span data-command-label>Tree</span></button>
+            <button id="btnLayoutSchema" data-command="layoutSchema"><span data-command-label>Schema</span></button>
+            <button id="btnCleanup" data-command="cleanupGrid"><span data-command-label>Clean up</span></button>
+            <button id="btnSnap" data-command="toggleSnap" aria-pressed="false"><span data-command-label>Snap to grid</span></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="ribbon-panel" id="ribbonPanelTransform" role="tabpanel" data-ribbon-panel="transform"
+               aria-labelledby="ribbonTabTransform" hidden>
+        <div class="ribbon-group ribbon-low-priority" data-ribbon-group="width" aria-label="Width">
+          <span class="ribbon-group-label">Width</span>
+          <div class="ribbon-command-grid">
+            <button id="menuResetSize" data-command="resetSize"><span data-command-label>Reset size</span></button>
+            <button id="menuWidthSmallest" data-command="widthSmallest"><span data-command-label>Smallest width</span></button>
+            <button id="menuWidthLargest" data-command="widthLargest"><span data-command-label>Largest width</span></button>
+            <button id="menuWidthAverage" data-command="widthAverage"><span data-command-label>Average width</span></button>
+          </div>
+        </div>
+        <details class="ribbon-overflow">
+          <summary aria-label="More Transform commands">More</summary>
+          <div class="ribbon-overflow-panel">
             <button data-command="resetSize"><span data-command-label>Reset size</span></button>
             <button data-command="widthSmallest"><span data-command-label>Smallest width</span></button>
             <button data-command="widthLargest"><span data-command-label>Largest width</span></button>
             <button data-command="widthAverage"><span data-command-label>Average width</span></button>
-            <button data-command="bringFront"><span data-command-label>Bring to front</span></button>
-            <button data-command="sendBack"><span data-command-label>Send to back</span></button>
           </div>
         </details>
       </section>
@@ -619,25 +644,25 @@
   </div>
 </div>
 
-<script src="js/core.js?v=1.47.0"></script>
-<script src="js/icon-catalog.js?v=1.47.0"></script>
-<script src="js/geometry.js?v=1.47.0"></script>
-<script src="js/render.js?v=1.47.0"></script>
-<script src="js/routing.js?v=1.47.0"></script>
-<script src="js/model.js?v=1.47.0"></script>
-<script src="js/interactions.js?v=1.47.0"></script>
-<script src="js/inspector.js?v=1.47.0"></script>
-<script src="js/io.js?v=1.47.0"></script>
-<script src="js/search.js?v=1.47.0"></script>
-<script src="js/organization.js?v=1.47.0"></script>
-<script src="js/metadata.js?v=1.47.0"></script>
-<script src="js/style-system.js?v=1.47.0"></script>
-<script src="js/pages.js?v=1.47.0"></script>
-<script src="js/conditional-formatting.js?v=1.47.0"></script>
-<script src="js/editing.js?v=1.47.0"></script>
-<script src="js/history.js?v=1.47.0"></script>
-<script src="js/commands.js?v=1.47.0"></script>
-<script src="js/context-menu.js?v=1.47.0"></script>
-<script src="js/bootstrap.js?v=1.47.0"></script>
+<script src="js/core.js?v=1.50.0"></script>
+<script src="js/icon-catalog.js?v=1.50.0"></script>
+<script src="js/geometry.js?v=1.50.0"></script>
+<script src="js/render.js?v=1.50.0"></script>
+<script src="js/routing.js?v=1.50.0"></script>
+<script src="js/model.js?v=1.50.0"></script>
+<script src="js/interactions.js?v=1.50.0"></script>
+<script src="js/inspector.js?v=1.50.0"></script>
+<script src="js/io.js?v=1.50.0"></script>
+<script src="js/search.js?v=1.50.0"></script>
+<script src="js/organization.js?v=1.50.0"></script>
+<script src="js/metadata.js?v=1.50.0"></script>
+<script src="js/style-system.js?v=1.50.0"></script>
+<script src="js/pages.js?v=1.50.0"></script>
+<script src="js/conditional-formatting.js?v=1.50.0"></script>
+<script src="js/editing.js?v=1.50.0"></script>
+<script src="js/history.js?v=1.50.0"></script>
+<script src="js/commands.js?v=1.50.0"></script>
+<script src="js/context-menu.js?v=1.50.0"></script>
+<script src="js/bootstrap.js?v=1.50.0"></script>
 </body>
 </html>

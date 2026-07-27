@@ -31,7 +31,7 @@
   body{font-family:var(--ui);color:var(--ink);background:var(--paper);display:flex;flex-direction:column}
 
   /* ---------- Office-style ribbon ---------- */
-  header{position:relative;z-index:5;display:flex;flex:none;flex-direction:column;background:var(--panel);
+  header{position:relative;z-index:20;display:flex;flex:none;flex-direction:column;background:var(--panel);
          border-bottom:1px solid var(--line)}
   .ribbon-titlebar{display:flex;align-items:center;gap:10px;min-height:38px;padding:5px 12px;
                    border-bottom:1px solid var(--line);background:var(--panel)}
@@ -40,7 +40,8 @@
   .brand span{font-size:10px;letter-spacing:.06em;color:var(--muted);text-transform:uppercase;
               max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .quick-access{display:flex;align-items:center;gap:4px}
-  .quick-access button{min-height:27px;padding:4px 9px;font-size:11.5px}
+  .quick-access button{display:inline-flex;min-height:27px;align-items:center;gap:5px;padding:4px 9px;
+                       font-size:11.5px}
   button{font-family:var(--ui);font-size:12.5px;font-weight:600;color:var(--ink-2);
          background:var(--panel);border:1px solid var(--line);border-radius:7px;
          padding:6px 11px;cursor:pointer;transition:background .12s,border-color .12s}
@@ -83,15 +84,21 @@
   .ribbon-command-grid{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,26px);
                        grid-auto-columns:max-content;gap:3px 4px;align-content:start}
   .ribbon-command-grid.compact{grid-template-rows:repeat(2,26px)}
-  .ribbon-command-grid>button{display:flex;align-items:center;justify-content:center;min-width:64px;
+  .ribbon-command-grid>button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:64px;
                               max-width:138px;height:26px;padding:3px 8px;border-color:transparent;
                               background:transparent;border-radius:5px;font-size:10.5px;font-weight:600;
                               white-space:nowrap}
+  .command-icon{display:inline-flex;min-width:15px;align-items:center;justify-content:center;flex:none;
+                color:currentColor;font-family:"Apple Color Emoji","Segoe UI Emoji",var(--ui);
+                font-size:13px;font-style:normal;font-weight:700;line-height:1}
+  .command-icon:empty{display:none}
   .ribbon-command-grid>button:hover{border-color:transparent;background:var(--accent-soft)}
   .ribbon-command-grid>button.primary{background:var(--accent);color:#fff}
   .ribbon-command-grid>button.dangerbtn{color:var(--danger)}
   .ribbon-command-grid>button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
-  .ribbon-toggle{min-width:104px}
+  .ribbon-toggle{min-width:108px}
+  .ribbon-toggle-icon{display:inline-flex;width:13px;align-items:center;justify-content:center;
+                      flex:none;font-size:12px;line-height:1}
   .ribbon-overflow{position:relative;display:none;align-self:stretch;margin-left:8px}
   .ribbon-overflow>summary{display:flex;align-items:center;justify-content:center;min-width:62px;height:52px;
                            list-style:none;border:1px solid var(--line);border-radius:6px;color:var(--ink-2);
@@ -103,14 +110,10 @@
                          min-width:210px;max-height:calc(100vh - 150px);flex-direction:column;gap:2px;
                          overflow:auto;padding:6px;border:1px solid var(--line);border-radius:8px;
                          background:var(--panel);box-shadow:0 12px 34px rgba(10,20,30,.2)}
-  .ribbon-overflow-panel>button{display:flex;justify-content:flex-start;width:100%;padding:7px 9px;
+  .ribbon-overflow-panel>button{display:flex;justify-content:flex-start;gap:7px;width:100%;padding:7px 9px;
                                 border-color:transparent;background:transparent;text-align:left}
   .ribbon-overflow-panel>button:hover{background:var(--accent-soft)}
-  header.ribbon-collapsed .ribbon-panels{display:none}
-  header.ribbon-collapsed.ribbon-peek .ribbon-panels{position:absolute;z-index:35;top:100%;right:0;left:0;
-                                                     display:block;border:1px solid var(--line);
-                                                     box-shadow:0 12px 32px rgba(10,20,30,.2)}
-  header.ribbon-collapsed.ribbon-peek .ribbon-panel:not([hidden]){display:flex}
+  header.ribbon-collapsed #appRibbon{display:none}
 
   /* Dynamic contextual selection groups retain the established compact
      disclosure controls while living inside the ribbon's Selection tab. */
@@ -161,8 +164,8 @@
     .brand span{display:none}
     .ribbon-titlebar{gap:5px;padding-right:7px;padding-left:7px}
     .quick-access button{padding-right:7px;padding-left:7px}
-    .ribbon-toggle{min-width:0;font-size:0}
-    .ribbon-toggle::after{content:"Ribbon";font-size:10.5px}
+    .ribbon-toggle{min-width:32px;padding-right:7px;padding-left:7px}
+    .ribbon-toggle [data-ribbon-toggle-label]{display:none}
     .ribbon-tabs{padding-left:5px;overflow-x:auto}
     .ribbon-tabs>button{padding-right:10px;padding-left:10px}
   }
@@ -577,7 +580,7 @@
                 overflow:hidden;border:1px solid var(--line);border-radius:11px;background:var(--panel);
                 box-shadow:0 18px 52px rgba(10,20,30,.28)}
   .search-panel[hidden]{display:none!important}
-  header.ribbon-collapsed~.search-panel{top:78px}
+  header.ribbon-collapsed~.search-panel{top:48px}
   .search-panel-head{z-index:auto;display:flex;min-height:58px;flex-direction:row;align-items:center;
                      justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--line)}
   .search-panel-head>div{display:flex;min-width:0;flex-direction:column;gap:2px}
@@ -663,7 +666,7 @@
   .search-hit-active{filter:drop-shadow(0 0 5px var(--accent)) drop-shadow(0 0 2px var(--accent))}
   @media (max-width:760px){
     .search-panel{top:118px;right:6px;bottom:38px;left:6px;width:auto}
-    header.ribbon-collapsed~.search-panel{top:72px}
+    header.ribbon-collapsed~.search-panel{top:48px}
   }
 
   /* ---------- Modal ---------- */

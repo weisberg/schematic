@@ -99,7 +99,7 @@ const SWIMLANE_DEFAULT = {
   vertical:{ w:220, h:480, titleSize:48 }
 };
 const TODO_COLOR_DEFAULT = "#E9E2F8";
-const APP_VERSION = "v1.47.0";
+const APP_VERSION = "v1.50.0";
 const DEFAULT_GRID_SIZE = 24;
 const GRID_SNAP = DEFAULT_GRID_SIZE;   // legacy/default spacing; editing settings may override it
 const ALIGN_GUIDE_SCREEN_THRESHOLD = 6;
@@ -1224,8 +1224,8 @@ function syncAriaLabels(){
   board.setAttribute("aria-label", "Schematic canvas");
 }
 /* Office-style ribbon (issue #76): tabs own one panel each, contextual
-   selection commands appear only when relevant, and a persisted collapsed
-   state keeps the tab row while opening chosen panels as temporary peeks. */
+   selection commands appear only when relevant, and a persisted hidden state
+   gives the canvas back the ribbon's vertical space when requested. */
 const RIBBON_COLLAPSED_KEY = "schematic.ribbonCollapsed";
 let activeRibbonTab = "home";
 let ribbonCollapsed = (() => {
@@ -1244,11 +1244,6 @@ function ribbonTabAvailable(id){
 }
 function closeRibbonOverflow(){
   document.querySelectorAll("#appRibbon .ribbon-overflow[open]").forEach(details => { details.open = false; });
-}
-function closeRibbonPeek(){
-  const header = document.getElementById("appHeader");
-  if (header) header.classList.remove("ribbon-peek");
-  closeRibbonOverflow();
 }
 function ribbonElementVisible(element){
   if (!element || element.hidden || element.closest("[hidden]")) return false;
@@ -1278,8 +1273,6 @@ function activateRibbonTab(id, opts = {}){
   }
   for (const panel of ribbonPanels()) panel.hidden = panel.dataset.ribbonPanel !== next;
   closeRibbonOverflow();
-  const header = document.getElementById("appHeader");
-  if (header) header.classList.toggle("ribbon-peek", ribbonCollapsed && !!opts.peek);
   if (opts.focus){
     const tab = ribbonTabs().find(candidate => candidate.dataset.ribbonTab === next);
     if (tab) tab.focus();
@@ -1289,20 +1282,24 @@ function activateRibbonTab(id, opts = {}){
 function setRibbonCollapsed(collapsed, opts = {}){
   ribbonCollapsed = !!collapsed;
   const header = document.getElementById("appHeader");
+  const ribbon = document.getElementById("appRibbon");
   const toggle = document.getElementById("btnRibbonToggle");
-  if (header){
-    header.classList.toggle("ribbon-collapsed", ribbonCollapsed);
-    if (!ribbonCollapsed) header.classList.remove("ribbon-peek");
-  }
+  if (header) header.classList.toggle("ribbon-collapsed", ribbonCollapsed);
+  if (ribbon) ribbon.hidden = ribbonCollapsed;
   if (toggle){
+    const action = ribbonCollapsed ? "Show ribbon" : "Hide ribbon";
+    const icon = toggle.querySelector(".ribbon-toggle-icon");
+    const label = toggle.querySelector("[data-ribbon-toggle-label]");
     toggle.setAttribute("aria-expanded", String(!ribbonCollapsed));
-    toggle.textContent = ribbonCollapsed ? "Expand ribbon" : "Collapse ribbon";
-    toggle.title = ribbonCollapsed ? "Expand the ribbon" : "Collapse the ribbon";
+    toggle.setAttribute("aria-label", action);
+    toggle.title = action;
+    if (icon) icon.textContent = ribbonCollapsed ? "▾" : "▴";
+    if (label) label.textContent = action;
   }
   if (opts.persist !== false && RECOVERY){
     try { localStorage.setItem(RIBBON_COLLAPSED_KEY, ribbonCollapsed ? "1" : "0"); } catch {}
   }
-  if (opts.announce !== false) announce(ribbonCollapsed ? "Ribbon collapsed" : "Ribbon expanded");
+  if (opts.announce !== false) announce(ribbonCollapsed ? "Ribbon hidden" : "Ribbon shown");
 }
 function setRibbonSelectionAvailable(available, label = "Selection"){
   const tab = document.getElementById("btnSelectionMenu");
@@ -1323,7 +1320,7 @@ function setupRibbon(){
   const toggle = document.getElementById("btnRibbonToggle");
   if (!header || !ribbon || !toggle) return;
   for (const tab of ribbonTabs()){
-    tab.addEventListener("click", () => activateRibbonTab(tab.dataset.ribbonTab, {peek:ribbonCollapsed}));
+    tab.addEventListener("click", () => activateRibbonTab(tab.dataset.ribbonTab));
     tab.addEventListener("keydown", ev => {
       const available = ribbonTabs().filter(candidate => !candidate.hidden && !candidate.disabled);
       const index = available.indexOf(tab);
@@ -1334,7 +1331,7 @@ function setupRibbon(){
       if (ev.key === "End") next = available[available.length - 1];
       if (ev.key === "ArrowDown"){
         ev.preventDefault();
-        activateRibbonTab(tab.dataset.ribbonTab, {peek:ribbonCollapsed});
+        activateRibbonTab(tab.dataset.ribbonTab);
         const panel = ribbonPanels().find(candidate => !candidate.hidden);
         const command = panel && panel.querySelector("button:not(:disabled), summary");
         if (command) command.focus();
@@ -1342,7 +1339,7 @@ function setupRibbon(){
       }
       if (!next) return;
       ev.preventDefault();
-      activateRibbonTab(next.dataset.ribbonTab, {focus:true, peek:ribbonCollapsed});
+      activateRibbonTab(next.dataset.ribbonTab, {focus:true});
     });
   }
   for (const overflow of document.querySelectorAll("#appRibbon .ribbon-overflow")){
@@ -1374,7 +1371,7 @@ function setupRibbon(){
         const summary = details.querySelector(":scope > summary");
         if (summary) summary.focus();
       } else {
-        closeRibbonPeek();
+        closeRibbonOverflow();
         focusActiveRibbonTab();
       }
       return;
@@ -1400,20 +1397,8 @@ function setupRibbon(){
     const control = ev.target.closest("[data-command]");
     if (!control || control.getAttribute("aria-disabled") === "true") return;
     closeRibbonOverflow();
-    if (ribbonCollapsed) closeRibbonPeek();
   });
   toggle.addEventListener("click", () => setRibbonCollapsed(!ribbonCollapsed));
-  document.addEventListener("pointerdown", ev => {
-    if (header.classList.contains("ribbon-peek") && !(ev.target.closest && ev.target.closest("#appHeader")))
-      closeRibbonPeek();
-  });
-  document.addEventListener("keydown", ev => {
-    if (ev.key === "Escape" && header.classList.contains("ribbon-peek")){
-      ev.stopPropagation();
-      closeRibbonPeek();
-      focusActiveRibbonTab();
-    }
-  }, true);
   setRibbonCollapsed(ribbonCollapsed, {persist:false, announce:false});
   activateRibbonTab(activeRibbonTab);
 }

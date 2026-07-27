@@ -1832,10 +1832,10 @@ function initializeRoutingCommands(){
   const commands=[
     {id:"routePreview",label:"Preview reroute",description:"Preview smart routes for selected or attached links",
       action:()=>routingOpenPreview(routingCommandEdges().map(edge=>edge.id)),
-      enabled:()=>routingCommandEdges().length>0,ribbon:{tab:"arrange",group:"Routing"},icon:"lucide:route"},
+      enabled:()=>routingCommandEdges().length>0,ribbon:{tab:"layout",group:"Routing"},icon:"lucide:route"},
     {id:"routePagePreview",label:"Route page",description:"Preview smart routes for every visible link",
       action:()=>routingOpenPreview(routingScopeEdges("page").map(edge=>edge.id)),
-      enabled:()=>state.edges.length>0,ribbon:{tab:"arrange",group:"Routing"},icon:"lucide:git-branch"},
+      enabled:()=>state.edges.length>0,ribbon:{tab:"layout",group:"Routing"},icon:"lucide:git-branch"},
     {id:"routeLock",label:"Lock route",description:"Preserve selected intermediate route geometry",
       action:()=>routingSetMode(routingCommandEdges(),"locked"),
       enabled:()=>routingCommandEdges().length>0},
@@ -1846,7 +1846,7 @@ function initializeRoutingCommands(){
       action:()=>routingResetEdges(routingCommandEdges()),
       enabled:()=>routingCommandEdges().length>0},
     {id:"routeBenchmark",label:"Routing benchmark",description:"Measure deterministic ordinary and dense routing fixtures",
-      action:routingRunBenchmark,ribbon:{tab:"arrange",group:"Routing",priority:"low"}}
+      action:routingRunBenchmark,ribbon:{tab:"layout",group:"Routing",priority:"low"}}
   ];
   for(const command of commands)registerCommand({...command,owner:"routing"},{owner:"routing"});
 }
