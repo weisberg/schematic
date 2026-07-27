@@ -435,6 +435,42 @@ function markSearchIndexDirty(){
   if (searchPanel && !searchPanel.hidden) scheduleSearchRun();
 }
 
+function searchScopeContextResolver(scope, containers){
+  let collapsedHidden = null;
+  const contextById = new Map();
+  const collapsedHiddenIds = () => {
+    if (collapsedHidden) return collapsedHidden;
+    collapsedHidden = new Set();
+    for (const container of containers){
+      if (container.type !== "frame" || container.collapsed !== true) continue;
+      const bounds = containmentRect(container);
+      for (const node of scope.nodes){
+        if (node.id === container.id) continue;
+        const rect = nodeRect(node);
+        if (rect.cx >= bounds.x && rect.cx <= bounds.x + bounds.w &&
+            rect.cy >= bounds.y && rect.cy <= bounds.y + bounds.h)
+          collapsedHidden.add(node.id);
+      }
+    }
+    return collapsedHidden;
+  };
+  const resolve = node => {
+    if (!node) return null;
+    if (contextById.has(node.id)) return contextById.get(node.id);
+    const context = searchNodeContext(node,containers,collapsedHiddenIds(),scope);
+    /* Organization helpers are active-page projections. Direct flags remain
+       correct for unloaded pages; inherited organization is resolved when
+       that result is opened. */
+    if (scope.pageId !== state.activePageId){
+      context.hidden = node.hidden === true || collapsedHiddenIds().has(node.id);
+      context.locked = node.locked === true;
+    }
+    contextById.set(node.id,context);
+    return context;
+  };
+  return {contextById,resolve};
+}
+
 function refreshSearchIndex(force = false){
   const started = performance.now();
   const seen = new Set();
@@ -447,28 +483,7 @@ function refreshSearchIndex(force = false){
   for (const scope of scopes){
     const containers = scope.nodes.filter(isStructuralNode);
     const nodesById = new Map(scope.nodes.map(node => [node.id,node]));
-    const collapsedHidden = new Set();
-    for (const container of containers.filter(node => node.type === "frame" && node.collapsed === true)){
-      const bounds = containmentRect(container);
-      for (const node of scope.nodes){
-        if (node.id === container.id) continue;
-        const rect = nodeRect(node);
-        if (rect.cx >= bounds.x && rect.cx <= bounds.x + bounds.w &&
-            rect.cy >= bounds.y && rect.cy <= bounds.y + bounds.h) collapsedHidden.add(node.id);
-      }
-    }
-    const nodeContextById = new Map();
-    for (const node of scope.nodes){
-      const context = searchNodeContext(node,containers,collapsedHidden,scope);
-      /* Organization helpers are active-page projections. Direct flags remain
-         correct for unloaded pages; inherited organization is resolved when
-         that result is opened. */
-      if (scope.pageId !== state.activePageId){
-        context.hidden = node.hidden === true || collapsedHidden.has(node.id);
-        context.locked = node.locked === true;
-      }
-      nodeContextById.set(node.id,context);
-    }
+    const contextResolver = searchScopeContextResolver(scope,containers);
     const hierarchySignature = JSON.stringify({
       pageId:scope.pageId,
       containers:containers.map(container => ({
@@ -478,24 +493,26 @@ function refreshSearchIndex(force = false){
       })),
       organization:scope.organization
     });
-    const endpointTitleSignature = new Map(scope.nodes.map(node => [node.id,node.title || ""]));
     for (const node of scope.nodes){
       const key = searchOwnerKey("node",node.id);
       const signature = JSON.stringify(node)+hierarchySignature;
       seen.add(key);
       if (!force && searchOwnerSignatures.get(key) === signature) continue;
       searchOwnerSignatures.set(key,signature);
-      searchOwnerRecords.set(key,searchNodeRecords(node,nodeContextById.get(node.id)));
+      searchOwnerRecords.set(key,searchNodeRecords(node,contextResolver.resolve(node)));
       changed++;
     }
     for (const edge of scope.edges){
       const key = searchOwnerKey("edge",edge.id);
-      const signature = JSON.stringify(edge)+(endpointTitleSignature.get(edge.from)||"")+"\u0000"+
-        (endpointTitleSignature.get(edge.to)||"")+hierarchySignature;
+      const from = nodesById.get(edge.from), to = nodesById.get(edge.to);
+      const signature = JSON.stringify(edge)+(from?.title||"")+"\u0000"+
+        (to?.title||"")+hierarchySignature;
       seen.add(key);
       if (!force && searchOwnerSignatures.get(key) === signature) continue;
       searchOwnerSignatures.set(key,signature);
-      const context=searchEdgeContext(edge,nodeContextById,scope);
+      contextResolver.resolve(from);
+      contextResolver.resolve(to);
+      const context=searchEdgeContext(edge,contextResolver.contextById,scope);
       if(scope.pageId!==state.activePageId){
         context.hidden=edge.hidden===true;
         context.locked=edge.locked===true;

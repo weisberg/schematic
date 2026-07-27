@@ -159,7 +159,7 @@ if (process.argv.includes("--api-surface")){
     "js/core.js", "js/icon-catalog.js", "js/geometry.js", "js/render.js", "js/routing.js", "js/model.js",
     "js/interactions.js", "js/inspector.js", "js/io.js", "js/search.js", "js/organization.js", "js/metadata.js",
     "js/style-system.js", "js/pages.js", "js/conditional-formatting.js", "js/editing.js", "js/history.js", "js/commands.js",
-    "js/context-menu.js", "js/bootstrap.js"
+    "js/context-menu.js", "js/starter-document.js", "js/debug-api.js", "js/runtime.js", "js/bootstrap.js"
   ], "HTML declares the complete runtime dependency order");
   const assetVersion = html.match(/styles\.css\?v=([^"']+)/)?.[1];
   assert(assetVersion && scriptUrls.every(src => src.endsWith(`?v=${assetVersion}`)),
