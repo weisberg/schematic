@@ -5393,6 +5393,7 @@ if (process.argv.includes("--api-surface")){
                       "btnAddTable","btnAddTodo","btnAddFrame","btnAddHorizontalLane",
                       "btnAddVerticalLane","btnUndo","btnRedo","btnFit",
                       "btnLayoutTree","btnLayoutSchema","btnLint","btnSnap","btnCleanup","btnArrangeMenu",
+                      "ribbonTabLayout","ribbonTabTransform",
                       "btnAlignTop","btnAlignMiddle","btnAlignBottom","btnAlignLeft","btnAlignCenter","btnAlignRight",
                       "menuSave","menuUndo","menuRedo","menuCut","menuCopy","menuPaste","menuDuplicate","menuDelete",
                       "menuDistributeHorizontal","menuDistributeVertical",
@@ -5403,7 +5404,7 @@ if (process.argv.includes("--api-surface")){
 
     const tabs = [...doc.querySelectorAll("#appRibbon [role=tab]")];
     sameList(tabs.map(tab => tab.dataset.ribbonTab),
-      ["home","insert","arrange","model","view","export","selection"],
+      ["home","insert","arrange","layout","transform","model","view","export","selection"],
       "ribbon exposes task-oriented tabs plus a contextual Selection tab");
     assert.strictEqual(T.activeRibbonTab, "home", "Home ribbon starts active");
     assert.strictEqual(doc.getElementById("ribbonPanelHome").hidden, false,
@@ -5425,22 +5426,74 @@ if (process.argv.includes("--api-surface")){
     insertTab.dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
     assert.strictEqual(T.activeRibbonTab, "arrange", "ArrowRight advances across ribbon tabs");
     doc.getElementById("btnArrangeMenu").dispatchEvent(
+      new window.KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
+    assert.strictEqual(T.activeRibbonTab, "layout",
+      "Arrange advances to the focused Layout tab");
+    doc.getElementById("ribbonTabLayout").dispatchEvent(
+      new window.KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
+    assert.strictEqual(T.activeRibbonTab, "transform",
+      "Layout advances to the focused Transform tab");
+    assert.strictEqual(doc.getElementById("ribbonPanelTransform").hidden, false,
+      "keyboard tab navigation reveals the Transform panel");
+    doc.getElementById("btnArrangeMenu").dispatchEvent(
       new window.KeyboardEvent("keydown", {key:"Home", bubbles:true}));
     assert.strictEqual(T.activeRibbonTab, "home", "Home key activates the first ribbon tab");
 
+    assert.strictEqual(doc.getElementById("btnLayoutTree").closest("[data-ribbon-panel]").dataset.ribbonPanel,
+      "layout", "automatic layout commands live on the focused Layout tab");
+    assert.strictEqual(doc.querySelector('[data-command="routePreview"]').closest("[data-ribbon-panel]").dataset.ribbonPanel,
+      "layout", "routing commands live on the focused Layout tab");
+    assert.strictEqual(doc.querySelector('[data-command="snapSelectionGrid"]').closest("[data-ribbon-panel]").dataset.ribbonPanel,
+      "layout", "layout precision commands live on the focused Layout tab");
+    assert.strictEqual(doc.getElementById("menuResetSize").closest("[data-ribbon-panel]").dataset.ribbonPanel,
+      "transform", "width commands live on the focused Transform tab");
+    assert.strictEqual(doc.querySelector('[data-command="heightSmallest"]').closest("[data-ribbon-panel]").dataset.ribbonPanel,
+      "transform", "size commands live on the focused Transform tab");
+    assert.strictEqual(doc.querySelector('[data-command="rotateLeft"]').closest("[data-ribbon-panel]").dataset.ribbonPanel,
+      "transform", "rotation commands live on the focused Transform tab");
+    assert.strictEqual(doc.querySelector('[data-command="groupSelection"]').closest("[data-ribbon-panel]").dataset.ribbonPanel,
+      "arrange", "organization commands remain on Arrange");
+    assert(!doc.querySelector('#arrangeMenu [data-command="layoutTree"], #arrangeMenu [data-command="rotateLeft"]'),
+      "Arrange no longer mixes automatic layout or transform commands");
+
+    const ribbon = doc.getElementById("appRibbon");
+    const ribbonToggle = doc.getElementById("btnRibbonToggle");
     T.setRibbonCollapsed(true);
     assert(doc.getElementById("appHeader").classList.contains("ribbon-collapsed"),
-      "ribbon collapses to its tab row");
+      "hiding the ribbon marks the header state");
+    assert.strictEqual(ribbon.hidden, true,
+      "hiding the ribbon removes both its tab row and command panel");
+    assert.strictEqual(ribbonToggle.getAttribute("aria-controls"), "appRibbon",
+      "the toggle controls the complete ribbon region");
+    assert.strictEqual(ribbonToggle.getAttribute("aria-expanded"), "false",
+      "the toggle exposes the ribbon's hidden state");
+    assert.strictEqual(ribbonToggle.getAttribute("aria-label"), "Show ribbon",
+      "the hidden-state action clearly offers to restore the ribbon");
+    assert.strictEqual(ribbonToggle.querySelector("[data-ribbon-toggle-label]").textContent, "Show ribbon",
+      "the visible hidden-state label offers to restore the ribbon");
+    assert.strictEqual(doc.getElementById("liveStatus").textContent, "Ribbon hidden",
+      "hiding the ribbon is announced");
     assert.strictEqual(storage.getItem("schematic.ribbonCollapsed"), "1",
-      "collapsed preference persists locally");
-    doc.getElementById("ribbonTabView").click();
-    assert(doc.getElementById("appHeader").classList.contains("ribbon-peek"),
-      "a collapsed ribbon peeks the chosen panel");
-    firePointer(window, doc.getElementById("inspector"), "pointerdown");
-    assert(!doc.getElementById("appHeader").classList.contains("ribbon-peek"),
-      "outside pointer closes a ribbon peek without changing the preference");
-    assert.strictEqual(T.ribbonCollapsed, true, "closing a peek leaves the ribbon collapsed");
-    T.setRibbonCollapsed(false);
+      "hidden preference persists locally");
+    assert(styles.includes("header.ribbon-collapsed #appRibbon{display:none}"),
+      "the hidden state reclaims the full ribbon height");
+    ribbonToggle.click();
+    assert.strictEqual(T.ribbonCollapsed, false,
+      "the persistent title-bar control restores the ribbon");
+    assert.strictEqual(ribbon.hidden, false,
+      "showing the ribbon restores its tabs and command panel");
+    assert.strictEqual(ribbonToggle.getAttribute("aria-expanded"), "true",
+      "the toggle exposes the restored state");
+    assert.strictEqual(ribbonToggle.getAttribute("aria-label"), "Hide ribbon",
+      "the restored-state action clearly offers to hide the ribbon");
+    assert.strictEqual(doc.getElementById("liveStatus").textContent, "Ribbon shown",
+      "showing the ribbon is announced");
+    assert.strictEqual(storage.getItem("schematic.ribbonCollapsed"), "0",
+      "restoring the ribbon updates the persisted preference");
+    assert.strictEqual(T.doc.dirty, dirtyBefore,
+      "hiding and showing the ribbon does not dirty the document");
+    assert.strictEqual(T.undoDepth, undoBefore,
+      "hiding and showing the ribbon creates no history entry");
 
     const commandIds = T.COMMANDS.map(command => command.id);
     assert.strictEqual(new Set(commandIds).size, commandIds.length,
@@ -5463,6 +5516,27 @@ if (process.argv.includes("--api-surface")){
       "command tooltips include active shortcuts");
     assert(doc.getElementById("btnOpen").hasAttribute("aria-keyshortcuts"),
       "command shortcuts are exposed to assistive technology");
+    const ribbonCommands = [...doc.querySelectorAll(
+      "#appRibbon button[data-command], .ribbon-titlebar button[data-command]")];
+    assert(ribbonCommands.length > 20, "the ribbon exposes a meaningful command-icon surface");
+    assert(ribbonCommands.every(button => {
+      const icon = button.querySelector(":scope > [data-command-icon]");
+      return icon && icon.textContent.trim() && icon.getAttribute("aria-hidden") === "true";
+    }), "every ribbon command button has one presentation-only icon");
+    assert.strictEqual(
+      doc.querySelector('[data-command="save"] [data-command-icon]').textContent,
+      doc.getElementById("menuSave").querySelector("[data-command-icon]").textContent,
+      "repeated command surfaces use the same icon");
+    assert.strictEqual(doc.getElementById("btnOpen").getAttribute("aria-label").startsWith("Open"), true,
+      "icons do not alter accessible command names");
+    assert.strictEqual(doc.getElementById("btnTheme").querySelector("[data-command-icon]"), null,
+      "command buttons outside the ribbon remain uncluttered");
+    const iconCount = doc.querySelectorAll(
+      "#appRibbon [data-command-icon], .ribbon-titlebar [data-command-icon]").length;
+    T.updateCommandStates();
+    assert.strictEqual(doc.querySelectorAll(
+      "#appRibbon [data-command-icon], .ribbon-titlebar [data-command-icon]").length, iconCount,
+      "command-state refreshes update icons without duplicating them");
 
     const unavailableCut = doc.getElementById("menuCut");
     assert.strictEqual(unavailableCut.disabled, false,
@@ -5520,6 +5594,8 @@ if (process.argv.includes("--api-surface")){
     const extensionButton = doc.querySelector('[data-command="test.inspect"]');
     assert(extensionButton && extensionButton.closest('[data-command-contribution-group="Extension tools"]'),
       "registered extensions create their declared ribbon group dynamically");
+    assert(extensionButton.querySelector(":scope > [data-command-icon]")?.textContent.trim(),
+      "dynamically contributed ribbon commands receive an icon");
     assert.strictEqual(extensionButton.getAttribute("aria-disabled"), "true",
       "a contributed ribbon command reflects its initial disabled state");
     extensionEnabled = true;
@@ -5563,9 +5639,13 @@ if (process.argv.includes("--api-surface")){
   {
     const { window } = makeDom({storageSeed:{"schematic.ribbonCollapsed":"1"}});
     assert.strictEqual(window.__T.ribbonCollapsed, true,
-      "the collapsed ribbon preference restores on reload");
+      "the hidden ribbon preference restores on reload");
     assert(window.document.getElementById("appHeader").classList.contains("ribbon-collapsed"),
-      "restored collapsed state applies before interaction");
+      "restored hidden state applies before interaction");
+    assert.strictEqual(window.document.getElementById("appRibbon").hidden, true,
+      "restored hidden state removes the complete ribbon region");
+    assert.strictEqual(window.document.getElementById("btnRibbonToggle").getAttribute("aria-label"), "Show ribbon",
+      "the restore control remains available after reload");
     assert.strictEqual(window.document.getElementById("liveStatus").textContent, "",
       "restoring the ribbon preference does not announce an unsolicited startup change");
   }

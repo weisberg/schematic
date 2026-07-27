@@ -213,6 +213,57 @@ const COMMAND_CATEGORY_ICONS = Object.freeze({
   home:"lucide:house", insert:"lucide:plus", arrange:"lucide:align-center",
   model:"lucide:database", view:"lucide:eye", export:"lucide:download"
 });
+/* Compact, dependency-free ribbon glyphs. Command ids take precedence so
+   repeated command surfaces stay visually consistent; contributed commands
+   can supply emoji:* or familiar icon-library tokens and otherwise inherit a
+   restrained category mark. Icons are presentation-only and never enter the
+   accessible command name. */
+const COMMAND_ICON_GLYPHS = Object.freeze({
+  new:"＋", open:"📂", save:"💾", saveAs:"▣", importJson:"⇩", clear:"⌫",
+  undo:"↶", redo:"↷", historyOpen:"◴", historyCheckpoint:"🔖",
+  cut:"✂", copy:"⧉", paste:"▣", duplicate:"⧉", delete:"⌫",
+  commandPalette:"⌘", shortcuts:"?", addChild:"↳",
+  addConcept:"◆", addText:"T", addStatus:"◐", addNote:"▤", addTable:"▦",
+  addTodo:"☑", addFrame:"□", addHorizontalLane:"▤", addVerticalLane:"▥",
+  layoutTree:"⑂", layoutSchema:"▦", cleanupGrid:"✦", toggleSnap:"⊞",
+  alignTop:"↥", alignMiddle:"↕", alignBottom:"↧", alignLeft:"↤",
+  alignCenter:"↔", alignRight:"↦", distributeHorizontal:"⇔",
+  distributeVertical:"⇕", resetSize:"↺", widthSmallest:"↘",
+  widthLargest:"↗", widthAverage:"↔", bringFront:"⬆", sendBack:"⬇",
+  importDDL:"⌁", importCSV:"▦", lint:"✓",
+  search:"⌕", searchNext:"↓", searchPrevious:"↑", searchReferences:"↗",
+  searchConnected:"⛓", searchHidden:"◌", searchDuplicates:"≡",
+  fit:"⛶", actualSize:"1:1", zoomIn:"＋", zoomOut:"−",
+  toggleInspector:"ⓘ", toggleTheme:"◐",
+  exportPNG:"▧", exportSVG:"◇", exportJSON:"{}", exportJSONNoHistory:"{−}",
+  exportHistory:"▣", exportSQL:"⌁", exportMermaid:"⑂", exportMarkdown:"M↓",
+  pageNew:"▤+", pageManager:"▤", pageBack:"←", pageForward:"→",
+  exportInteractivePages:"↗",
+  heightSmallest:"↘", heightLargest:"↗", heightAverage:"↕",
+  sizeSmallest:"↘", sizeLargest:"↗", sizeAverage:"↔",
+  rotateLeft:"↶", rotateRight:"↷", rotateExact:"°",
+  flipHorizontal:"⇆", flipVertical:"⇅",
+  copyStyle:"🎨", pasteStyle:"🎨", formatPainter:"🖌", formatPainterPersistent:"🖌",
+  selectionStudio:"⌕", selectConnected:"⛓", invertSelection:"◑",
+  toggleRulers:"⌗", guideManager:"⊞", snapSelectionGrid:"⊞",
+  clearGuides:"⌫", layoutPreview:"👁", togglePin:"📌",
+  toggleObjectExplorer:"☷", groupSelection:"◫", createLayer:"▱",
+  hideSelection:"◌", lockSelection:"🔒",
+  metadataObjectTable:"▦", metadataSchema:"⚙", metadataValidate:"✓",
+  formattingRules:"✦", formattingLenses:"◉", formattingLegend:"ⓘ",
+  openStyleManager:"🎨", openTokenManager:"◩", openLibraryManager:"▤",
+  createComponent:"◈", openTemplateManager:"▧",
+  routePreview:"⤴", routePagePreview:"⑂", routeBenchmark:"⏱"
+});
+const COMMAND_ICON_TOKEN_GLYPHS = Object.freeze({
+  history:"◴", "bookmark-plus":"🔖", palette:"🎨", "swatch-book":"◩",
+  library:"▤", component:"◈", "layout-template":"▧", route:"⤴",
+  "git-branch":"⑂", house:"⌂", plus:"＋", "align-center":"↔",
+  database:"▦", eye:"◉", download:"⇩", circle:"•"
+});
+const COMMAND_CATEGORY_GLYPHS = Object.freeze({
+  home:"⌂", insert:"＋", arrange:"↔", model:"▦", view:"◉", export:"⇩"
+});
 const COMMAND_DISABLED_REASONS = Object.freeze({
   clear:"There is nothing on the canvas to clear.",
   undo:"There is no change to undo.",
@@ -333,6 +384,37 @@ function commandTooltip(command){
   const shortcut = effectiveShortcut ? ` (${effectiveShortcut})` : "";
   const unavailable = commandDisabledReason(command);
   return `${command.description || commandLabel(command)}${shortcut}${unavailable ? ` — ${unavailable}` : ""}`;
+}
+function commandIconGlyph(command){
+  if (!command) return "";
+  if (COMMAND_ICON_GLYPHS[command.id]) return COMMAND_ICON_GLYPHS[command.id];
+  const token = String(command.icon || "").trim();
+  if (token.startsWith("emoji:")) return token.slice(6).trim();
+  if (COMMAND_ICON_TOKEN_GLYPHS[token]) return COMMAND_ICON_TOKEN_GLYPHS[token];
+  const tokenName = token.includes(":") ? token.slice(token.lastIndexOf(":") + 1) : token;
+  return COMMAND_ICON_TOKEN_GLYPHS[tokenName] ||
+    COMMAND_CATEGORY_GLYPHS[command.category] || "•";
+}
+function updateRibbonCommandIcon(element, command){
+  const ribbonSurface = element.closest("#appRibbon,.ribbon-titlebar");
+  let icon = element.querySelector(":scope > [data-command-icon]");
+  if (!ribbonSurface){
+    if (icon) icon.remove();
+    return;
+  }
+  const glyph = commandIconGlyph(command);
+  if (!glyph){
+    if (icon) icon.remove();
+    return;
+  }
+  if (!icon){
+    icon = document.createElement("span");
+    icon.className = "command-icon";
+    icon.dataset.commandIcon = "";
+    icon.setAttribute("aria-hidden", "true");
+    element.insertBefore(icon, element.firstChild);
+  }
+  icon.textContent = glyph;
 }
 function executeCommand(id, context = {}){
   const command = commandDefinition(id);
@@ -471,6 +553,7 @@ function updateCommandElement(element, command){
   element.title = commandTooltip(command);
   if (pressed != null) element.setAttribute("aria-pressed", String(pressed));
   else element.removeAttribute("aria-pressed");
+  updateRibbonCommandIcon(element, command);
   const labelElement = element.querySelector("[data-command-label]");
   if (labelElement) labelElement.textContent = label;
 }
