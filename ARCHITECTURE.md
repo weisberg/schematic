@@ -35,17 +35,47 @@ requires no bundler, package installation, or server runtime.
 | 17 | `js/history.js` | Durable transactions, portable checkpoints, local automatic retention, visual diff, and restoration |
 | 18 | `js/commands.js` | Shared command definitions plus ribbon, quick-access, overflow, and command-palette bindings |
 | 19 | `js/context-menu.js` | Node, edge, and blank-canvas context menus |
-| 20 | `js/bootstrap.js` | Starter data, initialization sequence, and the `window.__T` test/debug surface |
+| 20 | `js/starter-document.js` | Comprehensive starter data and the deterministic performance fixture |
+| 21 | `js/debug-api.js` | Stable `window.__T` test/debug façade, constructed only after startup succeeds |
+| 22 | `js/runtime.js` | Ordered feature manifest, lifecycle phases, and initial UI synchronization |
+| 23 | `js/bootstrap.js` | Minimal application entrypoint |
 
 The order is an architectural contract. Earlier files may declare functions that call later-file
 functions, but those calls must not execute until `bootstrap.js` runs after every declaration has
-loaded. Only `bootstrap.js` may initialize the application.
+loaded. `runtime.js` is the composition root for lifecycle ordering; only `bootstrap.js` may invoke
+that lifecycle.
+
+## Lifecycle contract
+
+`startSchematic()` owns one deterministic startup pipeline:
+
+1. Build the static SVG/DOM scaffold and seed the starter document.
+2. Normalize optional domain state, adopt the initial page, establish field IDs, and initialize
+   durable history.
+3. Register core commands, then feature commands in manifest order, then build the ribbon.
+4. Bind feature UI in the same manifest order, followed by history UI.
+5. Render and synchronize document, accessibility, dialect, snap, autosave, capability, recovery,
+   version, and view state.
+6. Construct `window.__T` only after startup has completed successfully.
+
+`RUNTIME_FEATURES` is the only feature lifecycle manifest. A feature may provide a command hook, a UI
+hook, both, or neither. Missing hooks remain optional, but initializer exceptions are not swallowed.
+Do not call another feature's initializer directly or add startup work to a declaration file.
+
+The final files have deliberately narrow roles:
+
+- `starter-document.js` owns sample and benchmark data, not application startup.
+- `debug-api.js` owns the stable internal test/debug façade and must not mutate runtime state while
+  constructing it.
+- `runtime.js` owns composition and lifecycle order, not feature behavior.
+- `bootstrap.js` is the entrypoint only and should remain small enough to audit at a glance.
 
 ## Placement rules
 
 - Put code in the file owned by its reason to change, not merely where similar syntax exists.
 - Keep each script in strict mode; strictness does not carry from one classic script to another.
 - Do not add a second startup path or execute cross-file behavior during declaration loading.
+- Add optional feature startup hooks to `RUNTIME_FEATURES`; do not grow a second initializer list.
 - Preserve existing global symbol names unless a separate behavior-changing migration is approved.
 - Keep document schema changes additive and independent from architectural refactors.
 - Add new runtime files to `index.html` in dependency order. The test harness reads that same list, so
@@ -63,6 +93,18 @@ npm test
 
 Then load the static app, confirm the starter diagram renders, exercise one state-changing canvas
 interaction, and check that the browser console has no warnings or errors.
+
+## Search-index performance contract
+
+Search accepts direct in-place document mutations from tests, imports, and developer tools, so
+`refreshSearchIndex()` must scan owner signatures even when no explicit dirty-owner list is available.
+Expensive containment, organization, geometry, and metadata context is resolved lazily only after an
+owner signature changes. Do not move that context work back into the unconditional scan.
+
+The release benchmark builds 10,000 nodes and 20,000 edges, mutates one node, and requires the
+incremental refresh to report exactly one changed owner in under 100 ms. Reference evidence after the
+lifecycle cleanup measured 24.7 ms on the current development machine; retain the threshold and rerun
+the full suite when changing indexing or context resolution.
 
 ## Smart-routing release benchmark
 
