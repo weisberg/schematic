@@ -21,6 +21,7 @@ const SHAPE_LIBRARY_ITEMS = (() => {
     ...FLOWCHART_SHAPES.map(([id,label]) => item(id,labels[id] || label,"Shapes",aliases[id] || "")),
     item("text","Text","Content","plain text box heading label annotation title"),
     item("status","Status","Content","progress indicator task state"),
+    item("kpi","KPI card","Content","metric indicator driver tree trend sparkline revenue performance mind map"),
     item("note","Rich note","Content","formatted text notes markdown"),
     item("table","Table","Content","database entity schema sql fields data model"),
     item("todo","To-do list","Content","todo to do checklist list tasks checkbox"),
@@ -35,6 +36,7 @@ function createLibraryItem(id, point = viewCenter()){
   // Set the variant before addNodeCentered measures it. A single undo step
   // owns insertion, sizing, selection and the original editable title.
   if (FLOWCHART_SHAPE_SET.has(id)) return addNodeCentered("concept",point,{shape:id});
+  if (id === "kpi") return addKpiRoot(point);
   if (id === "horizontalLane" || id === "verticalLane")
     return addNodeCentered("swimlane",point,{orientation:id === "horizontalLane" ? "horizontal" : "vertical"});
   return addNodeCentered(id,point);
@@ -53,6 +55,7 @@ const SHAPE_LIBRARY_GLYPHS = {
   triangle:["M24 3L44 27H4Z"],
   circle:["M24 3A13 13 0 1 1 24 29A13 13 0 1 1 24 3Z"],
   square:["M12 4H36V28H12Z"],
+  kpi:["M7 4H41Q44 4 44 7V25Q44 28 41 28H7Q4 28 4 25V7Q4 4 7 4Z","M9 10H21M9 17H17M22 22L28 17L32 19L39 12"],
   text:["","M6 26L14 6H17L25 26M10 18H21M31 13C39 9 42 14 42 18V26M42 18C28 16 26 27 35 26Q38 26 42 22"],
   status:["M8 6H40Q44 6 44 10V22Q44 26 40 26H8Q4 26 4 22V10Q4 6 8 6Z",
     "M30 7V25M10 16H23M37 13A3 3 0 1 1 37 19A3 3 0 1 1 37 13Z"],

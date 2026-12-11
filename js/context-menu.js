@@ -173,8 +173,8 @@ function ctxSizeRow(parent, n, targets = [n]){
 }
 /* Standard concept symbols, kept compact enough to fit the right-click menu. */
 function ctxShapeRow(parent, n, targets = [n]){
-  if (n.type !== "concept" && n.type !== "text") return;
-  const matching = targets.filter(t => t.type === n.type);
+  if (isKpiCard(n) || (n.type !== "concept" && n.type !== "text")) return;
+  const matching = targets.filter(t => t.type === n.type && !isKpiCard(t));
   if (!matching.length) return;
   const options = n.type === "text" ? TEXT_BOX_SHAPES : FLOWCHART_SHAPES;
   const current = n.type === "text" ? textBoxShape(n) : conceptShape(n);
@@ -292,6 +292,7 @@ function menuControl(parent, label, control){
 }
 function nodeKindLabel(n){
   if (!n) return "Node";
+  if (isKpiCard(n)) return "KPI card";
   return n.type === "concept" ? "Concept" : n.type === "frame" ? "Frame"
     : n.type === "swimlane" ? "Swimlane" : n.type === "todo" ? "To-do list"
     : n.type === "note" ? "Rich note" : n.type === "text" ? "Plain text"
@@ -299,6 +300,8 @@ function nodeKindLabel(n){
 }
 function buildNodeSelectionDropdown(panel, primary, targets){
   menuContextHeader(panel, "node", targets.length > 1 ? primary.title : `${nodeKindLabel(primary)} · ${primary.title || "Untitled"}`, targets.length);
+  if (targets.length === 1 && hasTreeTools(primary))
+    menuSubmenu(panel,"selection-tree","Mind map",body => treeMenuCommands(body,primary,menuCommand));
 
   menuSubmenu(panel, "selection-content", "Content", body => {
     menuCommand(body, targets.length > 1 ? `Edit primary: ${primary.title || "Untitled"}`
@@ -409,8 +412,8 @@ function buildNodeSelectionDropdown(panel, primary, targets){
     }, {pressed:primary.statusSide === side, action:"status-side-" + side});
   });
 
-  if (primary.type === "concept" || primary.type === "text") menuSubmenu(panel, "selection-shape", "Shape", body => {
-    const matching = targets.filter(target => target.type === primary.type);
+  if ((primary.type === "concept" && !isKpiCard(primary)) || primary.type === "text") menuSubmenu(panel, "selection-shape", "Shape", body => {
+    const matching = targets.filter(target => target.type === primary.type && !isKpiCard(target));
     const options = primary.type === "text" ? TEXT_BOX_SHAPES : FLOWCHART_SHAPES;
     const current = primary.type === "text" ? textBoxShape(primary) : conceptShape(primary);
     for (const [shape, label] of options) menuCommand(body, label, () => {
@@ -560,7 +563,7 @@ function updateDropdownMenus(){
   const selectionPanel = document.getElementById("selectionMenuPanel");
   if (!selectionButton || !selectionPanel) return;
   const selectionCount = nodes.length || edgeIds.length;
-  const nodeKind = primaryNode && ({
+  const nodeKind = isKpiCard(primaryNode) ? "KPI card" : primaryNode && ({
     concept:"Concept", text:"Text", status:"Status", note:"Note", table:"Table",
     todo:"To-do", frame:"Frame", swimlane:"Swimlane"
   }[primaryNode.type] || "Node");
@@ -579,6 +582,14 @@ function updateDropdownMenus(){
   }
 }
 
+function treeMenuCommands(panel, node, item){
+  const ids = ["addTreeChild","addTreeSibling","moveTreeBranch","toggleTreeBranch","arrangeDriverTree"];
+  if (isKpiCard(node)) ids.push("editKpiCard");
+  for (const id of ids){
+    const cmd = commandDefinition(id);
+    item(panel,commandLabel(cmd),() => executeCommand(id),{action:id,disabled:!commandIsEnabled(cmd)});
+  }
+}
 function nodeMenu(n, x, y){
   const targets = isSelected("node", n.id) ? selectedNodes() : [n];
   const applyToTargets = (fn) => {
@@ -586,6 +597,8 @@ function nodeMenu(n, x, y){
   };
   showCtx(x, y, m => {
     ctxHeader(m, "node", targets.length > 1 ? `${targets.length} nodes selected` : n.title || "Untitled");
+    if (targets.length === 1 && hasTreeTools(n))
+      ctxGroup(m,"node:tree","Mind map",body => treeMenuCommands(body,n,ctxItem));
     ctxGroup(m, "node:content", "Content", panel => {
       ctxItem(panel, n.type === "text" || n.type === "status" ? "Edit text" : "Edit title",
         () => startInlineEditor("node", n.id), {kbd:"dbl-click"});
@@ -686,7 +699,7 @@ function nodeMenu(n, x, y){
             });
         });
       }
-      if (n.type === "concept" || n.type === "text"){
+      if ((n.type === "concept" && !isKpiCard(n)) || n.type === "text"){
         ctxSubmenu(panel, "node:appearance:shape", "Shape", sub => ctxShapeRow(sub, n, targets));
       }
       if (!isStructuralNode(n)){

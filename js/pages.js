@@ -17,13 +17,13 @@ const PAGE_EXPORT_DEFAULTS = Object.freeze({
   include:true, orientation:"auto", scale:1, region:"content"
 });
 const PAGE_CANONICAL_NODE_KEYS = Object.freeze([
-  "type","title","subtitle","notes","content","status","fields","items",
+  "type","title","subtitle","notes","content","status","fields","items","kpi",
   "portsEnabled","inputPorts","outputPorts","semanticTypeId","objectTypeId",
   "properties","propertyProvenance","tags","owner","description",
   "sourceAuthority","sourceReferences","provenance","validation"
 ]);
 const PAGE_CANONICAL_EDGE_KEYS = Object.freeze([
-  "kind","label","fromField","toField","fromPort","toPort","pairs",
+  "kind","label","fromField","toField","fromPort","toPort","pairs","treeBranch",
   "semanticTypeId","relationshipTypeId","properties","propertyProvenance",
   "tags","owner","description","sourceAuthority","provenance","validation"
 ]);

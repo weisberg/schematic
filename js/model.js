@@ -465,6 +465,7 @@ function conceptTreeScope(rootId){
 function layoutMindMapTree(){
   const root = conceptTreeRoot();
   if (!root) return false;
+  if (root.kpi || treeParent(root) || treeChildren(root).length) return arrangeDriverTree(root);
   const scope = conceptTreeScope(root.id);
   if (!scope.ids.length) return false;
   if (typeof organizationObjectLocked === "function" &&
@@ -638,6 +639,7 @@ function addChildConcept(){
   const p = firstSelectedNode();
   if (!p || isStructuralNode(p)) return;
   if (typeof organizationCanMutateObject === "function" && !organizationCanMutateObject(p)) return;
+  if (p.type === "concept") return addTreeChild(p);
   const r = nodeRect(p);
   pushHistory();
   const siblings = state.edges.filter(e => e.from === p.id).length;

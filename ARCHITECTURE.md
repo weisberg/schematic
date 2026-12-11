@@ -22,26 +22,28 @@ requires no bundler, package installation, or server runtime.
 | 4 | `js/render.js` | SVG scaffold, minimap, edge/node paths, and all canvas drawing |
 | 5 | `js/routing.js` | Smart-route state, deterministic obstacle routing, route previews, typed ports, bridges, bundles, junctions, and routing commands |
 | 6 | `js/model.js` | Node/edge mutations, copy/paste, alignment, layout, and related-node creation |
-| 7 | `js/shape-catalog.js` | Shared catalog, SVG previews and centered insertions for all shape-library entries |
-| 8 | `js/interactions.js` | Pointer, wheel, keyboard, inline editing, command palette, and shortcut modal behavior |
-| 9 | `js/inspector.js` | Inspector rendering, edge endpoint controls, field/item editors, palettes, and reusable UI controls |
-| 10 | `js/io.js` | Open/save, SQL, linting, DDL/CSV import, Mermaid/Markdown/SVG, and PNG export |
-| 11 | `js/search.js` | Model-backed search index, structured queries, result navigation, discovery, and safe replacement previews |
-| 12 | `js/organization.js` | Object Explorer, layers, explicit groups, effective visibility/locking, organization commands, and export filtering |
-| 13 | `js/metadata.js` | Typed property/type registry, formulas, validation, metadata inspector, schema manager, and object table |
-| 14 | `js/style-system.js` | Design tokens, reusable classes, offline libraries, templates, component definitions/instances, and shared style provenance |
-| 15 | `js/pages.js` | Multi-page identity, canonical objects and relationships, page-local appearances, navigation, discovery, and publication |
-| 16 | `js/conditional-formatting.js` | Typed visual rules layered above the style system, saved lenses, legends, and semantic zoom |
-| 17 | `js/editing.js` | Capability-driven transforms, style-reference transfer, selection queries, grid/guides, shortcut preferences, and layout preview |
-| 18 | `js/history.js` | Durable transactions, portable checkpoints, local automatic retention, visual diff, and restoration |
-| 19 | `js/shape-picker.js` | Searchable shape library, placement context, focus and dismissal |
-| 20 | `js/shape-placement.js` | Drag a library or ribbon shape to a canvas position |
-| 21 | `js/commands.js` | Shared command definitions plus ribbon, quick-access, overflow, and command-palette bindings |
-| 22 | `js/context-menu.js` | Node, edge, and blank-canvas context menus |
-| 23 | `js/starter-document.js` | Comprehensive starter data and the deterministic performance fixture |
-| 24 | `js/debug-api.js` | Stable `window.__T` test/debug façade, constructed only after startup succeeds |
-| 25 | `js/runtime.js` | Ordered feature manifest, lifecycle phases, and initial UI synchronization |
-| 26 | `js/bootstrap.js` | Minimal application entrypoint |
+| 7 | `js/kpi-card.js` | Metric data normalization, card geometry, trend rendering, and canvas controls |
+| 8 | `js/driver-tree.js` | Explicit branch hierarchy, visibility, tidy layout, incremental tree editing, and the additive revenue example |
+| 9 | `js/shape-catalog.js` | Shared catalog, SVG previews and centered insertions for all shape-library entries |
+| 10 | `js/interactions.js` | Pointer, wheel, keyboard, inline editing, command palette, and shortcut modal behavior |
+| 11 | `js/inspector.js` | Inspector rendering, edge endpoint controls, field/item editors, palettes, and reusable UI controls |
+| 12 | `js/io.js` | Open/save, SQL, linting, DDL/CSV import, Mermaid/Markdown/SVG, and PNG export |
+| 13 | `js/search.js` | Model-backed search index, structured queries, result navigation, discovery, and safe replacement previews |
+| 14 | `js/organization.js` | Object Explorer, layers, explicit groups, effective visibility/locking, organization commands, and export filtering |
+| 15 | `js/metadata.js` | Typed property/type registry, formulas, validation, metadata inspector, schema manager, and object table |
+| 16 | `js/style-system.js` | Design tokens, reusable classes, offline libraries, templates, component definitions/instances, and shared style provenance |
+| 17 | `js/pages.js` | Multi-page identity, canonical objects and relationships, page-local appearances, navigation, discovery, and publication |
+| 18 | `js/conditional-formatting.js` | Typed visual rules layered above the style system, saved lenses, legends, and semantic zoom |
+| 19 | `js/editing.js` | Capability-driven transforms, style-reference transfer, selection queries, grid/guides, shortcut preferences, and layout preview |
+| 20 | `js/history.js` | Durable transactions, portable checkpoints, local automatic retention, visual diff, and restoration |
+| 21 | `js/shape-picker.js` | Searchable shape library, placement context, focus and dismissal |
+| 22 | `js/shape-placement.js` | Drag a library or ribbon shape to a canvas position |
+| 23 | `js/commands.js` | Shared command definitions plus ribbon, quick-access, overflow, and command-palette bindings |
+| 24 | `js/context-menu.js` | Node, edge, and blank-canvas context menus |
+| 25 | `js/starter-document.js` | Comprehensive starter data and the deterministic performance fixture |
+| 26 | `js/debug-api.js` | Stable `window.__T` test/debug façade, constructed only after startup succeeds |
+| 27 | `js/runtime.js` | Ordered feature manifest, lifecycle phases, and initial UI synchronization |
+| 28 | `js/bootstrap.js` | Minimal application entrypoint |
 
 The order is an architectural contract. Earlier files may declare functions that call later-file
 functions, but those calls must not execute until `bootstrap.js` runs after every declaration has

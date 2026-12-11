@@ -238,7 +238,7 @@ function routingNodeObstacle(node,clearance){
 }
 function routingObstacleRects(edge,clearance=routingClearance(edge),opts={}){
   const hidden=typeof hiddenCanvasNodeIds==="function"?hiddenCanvasNodeIds():
-    typeof collapsedFrameHiddenNodeIds==="function"?collapsedFrameHiddenNodeIds():new Set();
+    typeof collapsedCanvasHiddenNodeIds==="function"?collapsedCanvasHiddenNodeIds():new Set();
   const result=[];
   for(const node of state.nodes||[]){
     if(node.id===edge.from||node.id===edge.to||hidden.has(node.id))continue;

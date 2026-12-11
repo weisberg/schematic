@@ -151,9 +151,9 @@ function richNoteLayout(n){
 }
 /* Concept shape is intentionally optional in the document model: old documents and a
    selected Process both render as the conventional rectangular process symbol. */
-function conceptShape(n){ return n && n.type === "concept" && FLOWCHART_SHAPE_SET.has(n.shape) ? n.shape : "process"; }
+function conceptShape(n){ return n && n.type === "concept" && !isKpiCard(n) && FLOWCHART_SHAPE_SET.has(n.shape) ? n.shape : "process"; }
 function setConceptShape(n, shape){
-  if (!n || n.type !== "concept") return;
+  if (!n || n.type !== "concept" || isKpiCard(n)) return;
   const next = FLOWCHART_SHAPE_SET.has(shape) ? shape : "process";
   if (next === "process") delete n.shape;
   else n.shape = next;
@@ -686,6 +686,7 @@ function tableMetrics(n){
     headerBaseline: Math.round(headerH * 0.64) };
 }
 function nodeSize(n){
+  if (isKpiCard(n)) return kpiCardSize(n);
   if (n.type === "frame"){
     if (n.collapsed === true) return {...FRAME_COLLAPSED};
     const fixedWidth = manualNodeWidth(n);
@@ -852,10 +853,15 @@ function collapsedFrameHiddenNodeIds(){
   }
   return hidden;
 }
+function collapsedCanvasHiddenNodeIds(){
+  const hidden = collapsedFrameHiddenNodeIds();
+  for (const id of treeHiddenNodeIds()) hidden.add(id);
+  return hidden;
+}
 /* Map each hidden object to the visible collapsed frame representing it. An
    outer collapsed frame wins over nested collapsed frames because the nested
    frame is itself hidden; overlapping visible frames prefer the smallest frame. */
-function collapsedFrameProxyMap(hidden = collapsedFrameHiddenNodeIds()){
+function collapsedFrameProxyMap(hidden = collapsedCanvasHiddenNodeIds()){
   const proxies = new Map();
   const frames = state.nodes
     .filter(n => n.type === "frame" && n.collapsed === true && !hidden.has(n.id))
@@ -863,19 +869,20 @@ function collapsedFrameProxyMap(hidden = collapsedFrameHiddenNodeIds()){
       const ar = expandedFrameRect(a), br = expandedFrameRect(b);
       return ar.w * ar.h - br.w * br.h;
     });
+  const foldedBranches = frames.length ? treeHiddenNodeIds() : null;
   for (const frame of frames){
     for (const child of collapsedFrameContentNodes(frame)){
-      if (hidden.has(child.id) && !proxies.has(child.id)) proxies.set(child.id, frame.id);
+      if (hidden.has(child.id) && !foldedBranches.has(child.id) && !proxies.has(child.id)) proxies.set(child.id, frame.id);
     }
   }
   return proxies;
 }
 function visibleCanvasNodes(hidden = null){
   if (hidden == null) hidden = typeof hiddenCanvasNodeIds === "function"
-    ? hiddenCanvasNodeIds() : collapsedFrameHiddenNodeIds();
+    ? hiddenCanvasNodeIds() : collapsedCanvasHiddenNodeIds();
   return state.nodes.filter(n => !hidden.has(n.id));
 }
-function visibleCanvasEdges(hidden = collapsedFrameHiddenNodeIds(), proxies = collapsedFrameProxyMap(hidden)){
+function visibleCanvasEdges(hidden = collapsedCanvasHiddenNodeIds(), proxies = collapsedFrameProxyMap(hidden)){
   return state.edges.filter(e => {
     if (typeof organizationObjectHidden === "function" && organizationObjectHidden(e)) return false;
     const fromProxy = hidden.has(e.from) ? proxies.get(e.from) : null;
@@ -886,7 +893,7 @@ function visibleCanvasEdges(hidden = collapsedFrameHiddenNodeIds(), proxies = co
 }
 function documentBounds(nodes = null){
   const wholeDocument = nodes == null || nodes === state.nodes;
-  const hidden = wholeDocument ? collapsedFrameHiddenNodeIds() : null;
+  const hidden = wholeDocument ? collapsedCanvasHiddenNodeIds() : null;
   const proxies = wholeDocument ? collapsedFrameProxyMap(hidden) : null;
   const organizationHidden = wholeDocument && typeof organizationalHiddenNodeIds === "function"
     ? organizationalHiddenNodeIds() : new Set();
@@ -1008,7 +1015,7 @@ function conceptHorizontalBoundsAtY(n, r, y){
   return {left:r.x, right:r.x+r.w};
 }
 function nodePortPoints(n, r = nodeRect(n)){
-  if (!nodePortsEnabled(n)) return null;
+  if (!nodePortsEnabled(n) || isKpiCard(n)) return null;
   const layout = conceptWrappedLayout(n);
   const portCount = Math.max(layout.inputPorts.length, layout.outputPorts.length, 1);
   const sidePoints = (ports, side) => {
@@ -1042,6 +1049,7 @@ function nodePortAnchor(n, preferredSide, portId, r = nodeRect(n)){
 }
 function anchorPointsForNode(n, r = nodeRect(n), shape = visualNodeShape(n)){
   const pts = anchorPointsForRect(r);
+  if (isKpiCard(n)) return pts;
   if (n && n.type === "table"){
     const titleY = r.y + tableMetrics(n).headerH/2;
     pts.hl = {x:r.x, y:titleY};

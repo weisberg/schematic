@@ -423,7 +423,7 @@ function organizationObjectLocked(object, opts = {}){
 function organizationalHiddenNodeIds(){
   return new Set(organizationEffectiveEvaluation().hiddenNodeIds);
 }
-function hiddenCanvasNodeIds(collapsed = collapsedFrameHiddenNodeIds()){
+function hiddenCanvasNodeIds(collapsed = collapsedCanvasHiddenNodeIds()){
   const hidden = organizationalHiddenNodeIds();
   for (const id of collapsed) hidden.add(id);
   return hidden;

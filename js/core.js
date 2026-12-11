@@ -99,7 +99,7 @@ const SWIMLANE_DEFAULT = {
   vertical:{ w:220, h:480, titleSize:48 }
 };
 const TODO_COLOR_DEFAULT = "#E9E2F8";
-const APP_VERSION = "v1.51.0";
+const APP_VERSION = "v1.52.0";
 const DEFAULT_GRID_SIZE = 24;
 const GRID_SNAP = DEFAULT_GRID_SIZE;   // legacy/default spacing; editing settings may override it
 const ALIGN_GUIDE_SCREEN_THRESHOLD = 6;
@@ -686,7 +686,7 @@ function conceptContainsPoint(n, r, point){
 /* topmost node (and row, for tables/todos) under a world point */
 function hitTest(w){
   const hidden = typeof hiddenCanvasNodeIds === "function"
-    ? hiddenCanvasNodeIds() : collapsedFrameHiddenNodeIds();
+    ? hiddenCanvasNodeIds() : collapsedCanvasHiddenNodeIds();
   for (let i = state.nodes.length - 1; i >= 0; i--){
     const n = state.nodes[i], r = nodeRect(n);
     if (isStructuralNode(n) || hidden.has(n.id)) continue;
@@ -794,6 +794,7 @@ function cleanFieldForDocument(f){
 }
 function cleanEdgeForDocument(e){
   const out = {...e};
+  if (out.treeBranch !== true || out.kind !== "link") delete out.treeBranch;
   if (Array.isArray(out.pairs)){
     out.pairs = out.pairs.filter(p => p && (p.fromField || p.toField))
       .map(p => ({fromField:p.fromField || "", toField:p.toField || ""}));
@@ -843,6 +844,8 @@ function cleanEdgeForDocument(e){
 }
 function cleanNodeForDocument(n){
   const out = {...n};
+  if (isKpiCard(out)) out.kpi = normalizeKpi(out.kpi); else delete out.kpi;
+  if (out.type !== "concept" || out.branchCollapsed !== true) delete out.branchCollapsed;
   normalizeNodeDecoration(out);
   normalizeNodePorts(out);
   if (Array.isArray(out.fields)) out.fields = out.fields.map(cleanFieldForDocument);
@@ -1034,6 +1037,8 @@ function applyDocument(d, opts = {}){
   setCustomStatuses(migrated.meta ? migrated.meta.customStatuses : []);
   for (const n of state.nodes){
     if (!n) continue;
+    if (isKpiCard(n)) n.kpi = normalizeKpi(n.kpi); else delete n.kpi;
+    if (n.type !== "concept" || n.branchCollapsed !== true) delete n.branchCollapsed;
     normalizeNodeDecoration(n);
     normalizeNodePorts(n);
     const fixedWidth = manualNodeWidth(n);
@@ -1109,6 +1114,7 @@ function applyDocument(d, opts = {}){
   }
   for (const e of state.edges){
     normalizeEdgePortBindings(e);
+    if (e.treeBranch !== true || e.kind !== "link") delete e.treeBranch;
     setOrthoCornerStyle(e, e.orthoCorner);
     for (const key of ["orthoX", "orthoY", "orthoFromStub", "orthoToStub"]){
       const value = Number(e[key]);
