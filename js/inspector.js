@@ -532,7 +532,7 @@ function renderTreeBranchInspector(){
   inspectorSection("tree:branch", "Tree branches", () => {
     const actions = document.createElement("div");
     actions.className = "editing-inspector-actions";
-    for (const id of ["addTreeChild","addTreeSibling","toggleTreeBranch","arrangeDriverTree","moveTreeBranch"]){
+    for (const id of ["manageTreeOutline","addTreeChild","addTreeSibling","toggleTreeBranch","arrangeDriverTree","moveTreeBranch"]){
       const command = commandDefinition(id);
       const button = mkBtn(commandLabel(command), () => executeCommand(id));
       button.disabled = !commandIsEnabled(command);
@@ -1789,6 +1789,8 @@ function renderHelp(){
   actions.append(primary, idea);
   actions.appendChild(mkBtn("Add text",
     () => executeCommand("addText", {source:"inspector-start"})));
+  actions.appendChild(mkBtn("Build a tree…",
+    () => executeCommand("newTreeOutline", {source:"inspector-start"})));
   card.append(eyebrow, title, intro, actions);
   h.appendChild(card);
 
@@ -1810,7 +1812,9 @@ function renderHelp(){
     <div class="inspector-help-details-body">
       <p><b>Flexible primitives.</b> Concepts sketch ideas; text adds titles; status nodes show progress;
       notes preserve context; tables model data; and to-do lists track work.</p>
-      <p><b>KPI driver trees.</b> Open <b>Mind map → Revenue example</b> for an editable tree, or start
+      <p><b>Build a hierarchy.</b> Open <b>Trees → New tree</b> to type or paste an indented outline.
+      Use <b>Edit tree</b> to reorder branches, change levels, or paste another subtree.</p>
+      <p><b>KPI driver trees.</b> Open <b>Trees → Revenue example</b> for an editable tree, or start
       with a KPI card. Use its + to add a driver, its pencil to edit the metric and its chevron to fold
       a branch. Values and changes are entered directly; moving a branch does not recalculate them.</p>
       <p><b>Connect items.</b> Drag a node's ○ handle to another item. On tables, row handles create

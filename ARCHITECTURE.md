@@ -24,31 +24,47 @@ requires no bundler, package installation, or server runtime.
 | 6 | `js/model.js` | Node/edge mutations, copy/paste, alignment, layout, and related-node creation |
 | 7 | `js/kpi-card.js` | Metric data normalization, card geometry, trend rendering, and canvas controls |
 | 8 | `js/driver-tree.js` | Explicit branch hierarchy, visibility, tidy layout, incremental tree editing, and the additive revenue example |
-| 9 | `js/shape-catalog.js` | Shared catalog, SVG previews and centered insertions for all shape-library entries |
-| 10 | `js/interactions.js` | Pointer, wheel, keyboard, inline editing, command palette, and shortcut modal behavior |
-| 11 | `js/inspector.js` | Inspector rendering, edge endpoint controls, field/item editors, palettes, and reusable UI controls |
-| 12 | `js/io.js` | Open/save, SQL, linting, DDL/CSV import, Mermaid/Markdown/SVG, and PNG export |
-| 13 | `js/search.js` | Model-backed search index, structured queries, result navigation, discovery, and safe replacement previews |
-| 14 | `js/organization.js` | Object Explorer, layers, explicit groups, effective visibility/locking, organization commands, and export filtering |
-| 15 | `js/metadata.js` | Typed property/type registry, formulas, validation, metadata inspector, schema manager, and object table |
-| 16 | `js/style-system.js` | Design tokens, reusable classes, offline libraries, templates, component definitions/instances, and shared style provenance |
-| 17 | `js/pages.js` | Multi-page identity, canonical objects and relationships, page-local appearances, navigation, discovery, and publication |
-| 18 | `js/conditional-formatting.js` | Typed visual rules layered above the style system, saved lenses, legends, and semantic zoom |
-| 19 | `js/editing.js` | Capability-driven transforms, style-reference transfer, selection queries, grid/guides, shortcut preferences, and layout preview |
-| 20 | `js/history.js` | Durable transactions, portable checkpoints, local automatic retention, visual diff, and restoration |
-| 21 | `js/shape-picker.js` | Searchable shape library, placement context, focus and dismissal |
-| 22 | `js/shape-placement.js` | Drag a library or ribbon shape to a canvas position |
-| 23 | `js/commands.js` | Shared command definitions plus ribbon, quick-access, overflow, and command-palette bindings |
-| 24 | `js/context-menu.js` | Node, edge, and blank-canvas context menus |
-| 25 | `js/starter-document.js` | Comprehensive starter data and the deterministic performance fixture |
-| 26 | `js/debug-api.js` | Stable `window.__T` test/debug façade, constructed only after startup succeeds |
-| 27 | `js/runtime.js` | Ordered feature manifest, lifecycle phases, and initial UI synchronization |
-| 28 | `js/bootstrap.js` | Minimal application entrypoint |
+| 9 | `js/tree-outline.js` | Validate indented text and create or append complete hierarchies in one history transaction |
+| 10 | `js/tree-operations.js` | Page tree discovery, subtree traversal, outline copying, and guarded branch removal |
+| 11 | `js/shape-catalog.js` | Shared catalog, SVG previews and centered insertions for all shape-library entries |
+| 12 | `js/interactions.js` | Pointer, wheel, keyboard, inline editing, command palette, and shortcut modal behavior |
+| 13 | `js/inspector.js` | Inspector rendering, edge endpoint controls, field/item editors, palettes, and reusable UI controls |
+| 14 | `js/io.js` | Open/save, SQL, linting, DDL/CSV import, Mermaid/Markdown/SVG, and PNG export |
+| 15 | `js/search.js` | Model-backed search index, structured queries, result navigation, discovery, and safe replacement previews |
+| 16 | `js/organization.js` | Object Explorer, layers, explicit groups, effective visibility/locking, organization commands, and export filtering |
+| 17 | `js/metadata.js` | Typed property/type registry, formulas, validation, metadata inspector, schema manager, and object table |
+| 18 | `js/style-system.js` | Design tokens, reusable classes, offline libraries, templates, component definitions/instances, and shared style provenance |
+| 19 | `js/pages.js` | Multi-page identity, canonical objects and relationships, page-local appearances, navigation, discovery, and publication |
+| 20 | `js/conditional-formatting.js` | Typed visual rules layered above the style system, saved lenses, legends, and semantic zoom |
+| 21 | `js/editing.js` | Capability-driven transforms, style-reference transfer, selection queries, grid/guides, shortcut preferences, and layout preview |
+| 22 | `js/history.js` | Durable transactions, portable checkpoints, local automatic retention, visual diff, and restoration |
+| 23 | `js/shape-picker.js` | Searchable shape library, placement context, focus and dismissal |
+| 24 | `js/shape-placement.js` | Drag a library or ribbon shape to a canvas position |
+| 25 | `js/tree-studio.js` | Tree builder interface for outline entry and structural editing; reads the same branch model as the canvas |
+| 26 | `js/commands.js` | Shared command definitions plus ribbon, quick-access, overflow, and command-palette bindings |
+| 27 | `js/context-menu.js` | Node, edge, and blank-canvas context menus |
+| 28 | `js/starter-document.js` | Comprehensive starter data and the deterministic performance fixture |
+| 29 | `js/debug-api.js` | Stable `window.__T` test/debug façade, constructed only after startup succeeds |
+| 30 | `js/runtime.js` | Ordered feature manifest, lifecycle phases, and initial UI synchronization |
+| 31 | `js/bootstrap.js` | Minimal application entrypoint |
 
 The order is an architectural contract. Earlier files may declare functions that call later-file
 functions, but those calls must not execute until `bootstrap.js` runs after every declaration has
 loaded. `runtime.js` is the composition root for lifecycle ordering; only `bootstrap.js` may invoke
 that lifecycle.
+
+## Tree authoring
+
+The builder is another view of the canvas, not a separate document to synchronize. A branch is a
+parent-to-child link marked `treeBranch: true`; regular links may cross branches without changing
+membership. Sibling order is the order of branch links on the active page. Node IDs, not titles,
+identify branches, so duplicate names are valid. The root appearance owns the layout direction;
+tree roots, sibling order, folds, and coordinates are page-local, while KPI values and names retain
+their existing shared-object semantics.
+
+Outline import validates the complete list before allocating an ID or opening a history transaction.
+Creating, appending, reordering, or moving a subtree is one undo step. Copy outline transfers names
+and hierarchy as text; use the native document format to retain IDs, metric data, styles and links.
 
 ## Lifecycle contract
 

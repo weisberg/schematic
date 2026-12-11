@@ -158,9 +158,9 @@ if (process.argv.includes("--api-surface")){
 (async () => {
   sameList(scriptSources, [
     "js/core.js", "js/icon-catalog.js", "js/geometry.js", "js/render.js", "js/routing.js", "js/model.js",
-    "js/kpi-card.js", "js/driver-tree.js", "js/shape-catalog.js", "js/interactions.js", "js/inspector.js", "js/io.js", "js/search.js", "js/organization.js", "js/metadata.js",
+    "js/kpi-card.js", "js/driver-tree.js", "js/tree-outline.js", "js/tree-operations.js", "js/shape-catalog.js", "js/interactions.js", "js/inspector.js", "js/io.js", "js/search.js", "js/organization.js", "js/metadata.js",
     "js/style-system.js", "js/pages.js", "js/conditional-formatting.js", "js/editing.js", "js/history.js",
-    "js/shape-picker.js", "js/shape-placement.js", "js/commands.js",
+    "js/shape-picker.js", "js/shape-placement.js", "js/tree-studio.js", "js/commands.js",
     "js/context-menu.js", "js/starter-document.js", "js/debug-api.js", "js/runtime.js", "js/bootstrap.js"
   ], "HTML declares the complete runtime dependency order");
   const assetVersion = html.match(/styles\.css\?v=([^"']+)/)?.[1];
@@ -2648,6 +2648,125 @@ if (process.argv.includes("--api-surface")){
     const idea = T.addTreeChild(byId(ref.id));
     assert(idea && !idea.kpi && T.treeParent(idea).id===ref.id,"plain ideas share the tree commands without becoming KPI cards");
     T.closeInlineEditor(false);
+  }
+
+  /* Outline authoring is a hierarchy operation, not an arrangement of generic links. */
+  {
+    const {window} = makeDom(), T = window.__T;
+    T.newDoc();
+    const before = T.undoDepth, next = T.state.nextId;
+    const invalid = T.createTreeFromOutline("Service\n  Intake\n      Skipped level");
+    assert(!invalid.ok && invalid.line === 3);
+    assert.strictEqual(T.state.nextId,next,"invalid outlines do not consume IDs or partially import");
+    assert.strictEqual(T.undoDepth,before);
+    assert(!T.parseTreeOutline("A\nB").ok);
+    assert(T.parseTreeOutline("A\nB",{append:true}).ok);
+    const built = T.createTreeFromOutline("Service\n  - Intake\n    1. Verify\n    2. Triage\n  - Fulfill\n  - Review",{direction:"down"});
+    assert(built.ok);
+    const [root,intake,verify,triage,fulfill,review] = built.added;
+    const find = id => T.state.nodes.find(n => n.id === id);
+    const children = n => Array.from(T.treeChildren(find(n.id)),c => c.id);
+    const lookupEdge = n => T.state.edges.find(e => e.treeBranch && e.to === n.id);
+    assert.strictEqual(T.undoDepth,before+1);
+    assert.strictEqual(T.treePageRoots()[0].id,root.id);
+    const rootPos = [root.x,root.y];
+    for (const e of T.state.edges){
+      const from = T.nodeRect(find(e.from)), to = T.nodeRect(find(e.to));
+      assert(to.y >= from.y + from.h,"top-down ranks respect node height");
+      assert.strictEqual(e.fromAnchor,"bc"); assert.strictEqual(e.toAnchor,"tc");
+    }
+    assertNoOverlaps(built.added.map(T.nodeRect),"top-down tree extents");
+    const incoming = lookupEdge(review);
+    incoming.label = "Outcome"; incoming.lineColor = "#007873";
+    T.state.edges.push({id:"reference-edge",kind:"link",from:review.id,to:verify.id,label:"Checks"});
+    T.render();
+    assert(T.editTreeStructure(review,"up"));
+    assert.deepStrictEqual(children(root),[intake.id,review.id,fulfill.id]);
+    assert(T.editTreeStructure(review,"indent"));
+    assert.deepStrictEqual(children(intake),[verify.id,triage.id,review.id]);
+    assert.strictEqual(lookupEdge(review).id,incoming.id); assert.strictEqual(lookupEdge(review).lineColor,"#007873");
+    assert(T.editTreeStructure(review,"outdent"));
+    assert.deepStrictEqual(children(root),[intake.id,review.id,fulfill.id],"outdent inserts immediately after former parent");
+    assert.deepStrictEqual([root.x,root.y],rootPos);
+    assert(T.setTreeDirection(verify,"right"));
+    for (const e of T.state.edges.filter(e => e.treeBranch)){
+      assert.strictEqual(e.fromAnchor,"mr"); assert.strictEqual(e.toAnchor,"ml");
+    }
+    const external = T.state.edges.find(e => e.id === "reference-edge");
+    assert(external.from === review.id && external.to === verify.id && !external.fromAnchor);
+    assert.strictEqual(T.treeDirection(verify),"right");
+    const atDepth = T.undoDepth;
+    const branch = T.createTreeFromOutline("Channel\n\t\\1. Direct\nChannel",{parent:fulfill});
+    assert(branch.ok && T.undoDepth === atDepth+1);
+    assert.strictEqual(branch.added[1].title,"1. Direct");
+    assert.strictEqual(T.exportTreeOutline(fulfill),"Fulfill\n  Channel\n    \\1. Direct\n  Channel");
+    T.undo(); assert.deepStrictEqual(children(fulfill),[]);
+    T.redo(); assert.deepStrictEqual(children(fulfill),[branch.added[0].id,branch.added[2].id]);
+    const raw = T.serializeDocument({includeHistory:false});
+    T.importDocText(raw);
+    assert.deepStrictEqual(children(root),[intake.id,review.id,fulfill.id],"sibling order survives reopening");
+    assert.strictEqual(T.treeDirection(find(intake.id)),"right");
+    const rootAgain = find(root.id), rootXY = [rootAgain.x,rootAgain.y];
+    const newRoot = T.insertTreeParent(rootAgain,"Customer experience");
+    assert(newRoot && T.treeParent(rootAgain).id === newRoot.id,"a broader headline can wrap the whole tree");
+    assert.deepStrictEqual([newRoot.x,newRoot.y],rootXY);
+    assert.deepStrictEqual(children(root),[intake.id,review.id,fulfill.id]);
+    T.undo();
+    const reviewEdgeId = lookupEdge(review).id;
+    const grouping = T.insertTreeParent(find(review.id),"Governance");
+    assert(grouping && T.treeParent(find(review.id)).id === grouping.id);
+    assert.deepStrictEqual(children(root),[intake.id,grouping.id,fulfill.id],"an intermediate level occupies the wrapped branch's original slot");
+    assert.strictEqual(lookupEdge(review).id,reviewEdgeId);
+    assert.strictEqual(lookupEdge(review).label,"Outcome");
+    T.undo();
+    const refEdge = T.state.edges.find(e => e.id === "reference-edge");
+    assert(T.toggleTreeBranch(find(intake.id)));
+    refEdge.locked = true; T.render();
+    const blockedAt = T.undoDepth;
+    assert(!T.removeTreeBranch(find(intake.id)) && T.undoDepth === blockedAt,"a locked incidental link protects the entire operation");
+    delete refEdge.locked; T.render();
+    assert.strictEqual(T.branchDeletionPreview(find(intake.id)).nodes.length,3,"folded descendants are included");
+    assert(T.removeTreeBranch(find(intake.id)));
+    assert(!find(verify.id) && find(review.id) && !T.state.edges.some(e => e.id === refEdge.id));
+    T.undo(); assert(find(intake.id) && T.state.edges.some(e => e.id === refEdge.id));
+    const independent = T.createTreeFromOutline("Standalone",{kind:"kpi",direction:"down"});
+    assert(independent.ok && independent.root.kpi && T.treePageRoots().length === 2);
+    assert(T.createTreeFromOutline("Driver",{parent:independent.root}).added[0].kpi);
+  }
+
+  /* A user can author and revise a tree entirely in the builder, without drawing a link. */
+  {
+    const {window} = makeDom(), T = window.__T, doc = window.document;
+    T.newDoc();
+    doc.getElementById("ribbonTabMindMap").click();
+    const start = doc.querySelector('#ribbonPanelMindMap [data-command="newTreeOutline"]');
+    start.focus(); start.click();
+    const q = selector => doc.querySelector("#treeStudio "+selector);
+    const action = id => q('[data-tree-action="'+id+'"]');
+    const type = (input,value) => { input.value = value; input.dispatchEvent(new window.Event("input",{bubbles:true})); };
+    type(q("textarea"),"Goal\nSecond root");
+    assert(q("#treeStudioApply").disabled && q("#treeStudioValidation").textContent.includes("Line 2"));
+    assert.strictEqual(T.state.nodes.length,0);
+    type(q("textarea"),"Goal\n  Quality\n    Accuracy\n  Speed");
+    q("#treeStudioApply").click();
+    assert.strictEqual(q("#treeStudioRows").querySelectorAll("[role=treeitem]").length,4);
+    const speed = T.state.nodes.find(n => n.title === "Speed"), quality = T.state.nodes.find(n => n.title === "Quality");
+    q('[data-tree-id="'+speed.id+'"]').click(); action("indent").click();
+    assert.strictEqual(T.treeParent(speed).id,quality.id);
+    action("rename").click(); type(q("#treeStudioName"),"Latency"); q("#treeStudioSaveName").click();
+    action("undo").click(); assert(T.state.nodes.some(n => n.title === "Speed"));
+    action("redo").click(); assert(T.state.nodes.some(n => n.title === "Latency"));
+    const headline = T.treePageRoots()[0];
+    q('[data-tree-id="'+headline.id+'"]').click(); action("parent").click();
+    type(q("#treeStudioName"),"New headline"); q("#treeStudioSaveName").click(); action("undo").click();
+    assert(q("#treeStudioRows"),"undoing a new headline stays in the restored tree");
+    action("paste").click(); type(q("#treeStudioOutline"),"Queue\nService"); q("#treeStudioApply").click();
+    assert.strictEqual(T.state.nodes.length,6);
+    action("finish").click(); assert(!doc.getElementById("treeStudio"));
+    T.clearSelection(); T.render();
+    doc.querySelector('#ribbonPanelMindMap [data-command="manageTreeOutline"]').click();
+    assert(q('[data-tree-root]'),"the builder finds existing trees without a canvas selection");
+    action("close").click(); assert(!doc.getElementById("treeStudio"));
   }
 
   /* SCH-041 — auto-layout: schema layered */

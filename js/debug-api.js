@@ -234,6 +234,8 @@ function createSchematicDebugApi(){
     layoutMindMapTree,
     addKpiRoot, createKpiExample, addTreeChild, addTreeSibling, toggleTreeBranch, arrangeDriverTree,
     treeChildren, treeParent, treeHiddenNodeIds, moveTreeTargets, moveTreeBranch, normalizeKpi,
+    parseTreeOutline, createTreeFromOutline, treePageRoots, exportTreeOutline, branchDeletionPreview, removeTreeBranch,
+    treeStructureActions, editTreeStructure, treeDirection, setTreeDirection, insertTreeParent, openTreeStudio,
     layoutSchemaTables,
     conceptTreeScope,
     schemaDagEdges,

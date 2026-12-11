@@ -54,7 +54,8 @@ function treeParent(node, index = driverTreeRenderIndex()){
   return node ? index.parents.get(node.id) || null : null;
 }
 function hasTreeTools(node){
-  return isKpiCard(node) || (node?.type === "concept" && (!!treeParent(node) || treeChildren(node).length > 0));
+  return isKpiCard(node) || (node?.type === "concept" &&
+    (node.treeRoot === true || !!treeParent(node) || treeChildren(node).length > 0));
 }
 function treeHiddenNodeIds(index, nodes = state.nodes){
   const hidden = new Set(), pending = [];
@@ -74,40 +75,44 @@ function driverTreeRoot(node, index){
   while (treeParent(node,index)) node = treeParent(node,index);
   return node;
 }
+function treeDirection(node, index = driverTreeRenderIndex()){
+  return driverTreeRoot(node,index)?.treeDirection === "down" ? "down" : "right";
+}
 
-/* Measure visible subtrees bottom-up, then assign one column per depth.
-   Node dimensions (including custom widths) determine the columns; a large
-   subtree gets more space without pushing its siblings on top of each other. */
+/* Measure visible subtrees across the growth axis, then place them one level
+   at a time. In a downward tree the breadth is the nodes' widths, not their
+   heights: simply rotating the coordinates would overlap wide labels. */
 function driverTreePlacement(root, index){
-  const horizontalGap = 72, verticalGap = 22;
-  const rows = [], widths = [], pending = [{node:root,depth:0}];
+  const down = root.treeDirection === "down", levelGap = down ? 56 : 72, siblingGap = down ? 30 : 22;
+  const rows = [], levelSizes = [], pending = [{node:root,depth:0}];
   while (pending.length){
     const {node,depth} = pending.pop();
     const rect = nodeRect(node);
     const kids = node.branchCollapsed === true ? [] : treeChildren(node,index);
-    rows.push({node,depth,rect,kids});
-    widths[depth] = Math.max(widths[depth] || 0,rect.w);
+    rows.push({node,depth,rect,kids,breadth:down ? rect.w : rect.h});
+    levelSizes[depth] = Math.max(levelSizes[depth] || 0,down ? rect.h : rect.w);
     for (let i=kids.length-1;i>=0;i--) pending.push({node:kids[i],depth:depth+1});
   }
-  const heights = new Map();
+  const extents = new Map();
   for (let i=rows.length-1;i>=0;i--){
-    const {node,rect,kids} = rows[i];
-    const occupied = kids.reduce((sum,k) => sum+heights.get(k.id),0) +
-      Math.max(0,kids.length-1)*verticalGap;
-    heights.set(node.id,Math.max(rect.h,occupied));
+    const {node,breadth,kids} = rows[i];
+    const occupied = kids.reduce((sum,k) => sum+extents.get(k.id),0) +
+      Math.max(0,kids.length-1)*siblingGap;
+    extents.set(node.id,Math.max(breadth,occupied));
     rows[i].occupied = occupied;
   }
-  const x = [root.x], centers = new Map([[root.id,rows[0].rect.cy]]);
-  for (let d=1;d<widths.length;d++) x[d] = x[d-1]+widths[d-1]+horizontalGap;
-  return rows.map(({node,depth,rect,kids,occupied}) => {
+  const levels = [down ? root.y : root.x], centers = new Map([[root.id,down ? rows[0].rect.cx : rows[0].rect.cy]]);
+  for (let d=1;d<levelSizes.length;d++) levels[d] = levels[d-1]+levelSizes[d-1]+levelGap;
+  return rows.map(({node,depth,breadth,kids,occupied}) => {
     const center = centers.get(node.id);
-    let top = center-occupied/2;
+    let start = center-occupied/2;
     for (const kid of kids){
-      const h = heights.get(kid.id);
-      centers.set(kid.id,top+h/2);
-      top += h+verticalGap;
+      const extent = extents.get(kid.id);
+      centers.set(kid.id,start+extent/2);
+      start += extent+siblingGap;
     }
-    return {node,x:x[depth],y:center-rect.h/2};
+    if (!depth) return {node,x:root.x,y:root.y};
+    return {node,x:down ? center-breadth/2 : levels[depth],y:down ? levels[depth] : center-breadth/2};
   });
 }
 function applyDriverTreePlacement(placement){
@@ -132,6 +137,49 @@ function arrangeDriverTree(node = singleSelectedNode()){
   return true;
 }
 
+function driverTreeHiddenNodes(){
+  const hidden = hiddenCanvasNodeIds();
+  for (const id of conditionalLensHiddenNodeIds()) hidden.add(id);
+  return hidden;
+}
+function canSetTreeDirection(node, direction, index = driverTreeRenderIndex()){
+  if (direction !== "down" && direction !== "right" || !node || index.byId.get(node.id) !== node ||
+      !hasTreeTools(node) || treeDirection(node,index) === direction) return false;
+  const root = driverTreeRoot(node,index), hidden = driverTreeHiddenNodes();
+  if (hidden.has(node.id) || hidden.has(root.id) || organizationObjectLocked(root) || organizationObjectLocked(node)) return false;
+  // The root is the fixed point, so a pin there is harmless. Reject a partial
+  // rotation that would strand a fixed descendant or mutate a locked branch.
+  const pending = [...treeChildren(root,index)];
+  while (pending.length){
+    const child = pending.pop();
+    if (child.pinned === true || organizationObjectLocked(child) ||
+        organizationObjectLocked(index.parentEdges.get(child.id))) return false;
+    for (const kid of treeChildren(child,index)) pending.push(kid);
+  }
+  return true;
+}
+function setTreeDirection(node, direction){
+  const index = driverTreeIndex();
+  if (!canSetTreeDirection(node,direction,index)) return false;
+  const root = driverTreeRoot(node,index), down = direction === "down";
+  pushHistory();
+  root.treeRoot = true;
+  root.treeDirection = direction;
+  const pending = [...treeChildren(root,index)];
+  while (pending.length){
+    const child = pending.pop(), edge = index.parentEdges.get(child.id);
+    // Keep named ports and user-chosen off-axis attachment points intact.
+    if (!edge.fromPort && !edge.fromField && (!edge.fromAnchor || edge.fromAnchor === (down ? "mr" : "bc")))
+      edge.fromAnchor = down ? "bc" : "mr";
+    if (!edge.toPort && !edge.toField && (!edge.toAnchor || edge.toAnchor === (down ? "ml" : "tc")))
+      edge.toAnchor = down ? "tc" : "ml";
+    for (const kid of treeChildren(child,index)) pending.push(kid);
+  }
+  applyDriverTreePlacement(driverTreePlacement(root,index));
+  render();
+  return true;
+}
+
 function driverTreeActiveLayerWritable(){
   const layer = organizationLayerById(ensureOrganization().activeLayerId);
   if (!layer.locked && !layer.hidden) return true;
@@ -149,9 +197,9 @@ function driverTreeNode(title, point, parent, metric){
   } else organizationAssignActiveLayer(n);
   return n;
 }
-function driverTreeEdge(parent,child){
+function driverTreeEdge(parent,child,direction = "right"){
   const e = {id:uid(), kind:"link", treeBranch:true, from:parent.id, to:child.id,
-    fromAnchor:"mr", toAnchor:"ml", label:"", lineStyle:"solid"};
+    fromAnchor:direction === "down" ? "bc" : "mr", toAnchor:direction === "down" ? "tc" : "ml", label:"", lineStyle:"solid"};
   organizationSetObjectLayer(e,organizationObjectLayerId(parent));
   if (parent.groupId) e.groupId = parent.groupId;
   return e;
@@ -180,17 +228,21 @@ function addKpiRoot(point = viewCenter()){
 }
 function insertTreeChild(parent,after){
   if (!parent || parent.type !== "concept" || !organizationCanMutateObject(parent)) return null;
+  const root = driverTreeRoot(parent,driverTreeIndex());
   pushHistory();
+  // A plain concept promoted to a tree remains a tree after its last child
+  // is removed, including when the generic canvas Delete command is used.
+  if (!organizationObjectLocked(root)) root.treeRoot = true;
   const n = driverTreeNode(parent.kpi ? "New driver" : "New idea",parent,parent,
     parent.kpi ? emptyDriverMetric() : null);
-  const edge = driverTreeEdge(parent,n);
+  const edge = driverTreeEdge(parent,n,root.treeDirection);
   const at = after ? state.edges.findIndex(e =>
     e.treeBranch === true && e.kind === "link" && e.from === parent.id && e.to === after.id) : -1;
   if (at < 0) state.edges.push(edge); else state.edges.splice(at+1,0,edge);
   state.nodes.push(n);
   delete parent.branchCollapsed;
   const index = driverTreeIndex();
-  applyDriverTreePlacement(driverTreePlacement(driverTreeRoot(parent,index),index));
+  applyDriverTreePlacement(driverTreePlacement(root,index));
   driverTreeFocus(n,true);
   return n;
 }
@@ -201,13 +253,58 @@ function addTreeSibling(node = singleSelectedNode()){
   if (!node || !organizationCanMutateObject(node)) return null;
   return insertTreeChild(treeParent(node,driverTreeIndex()),node);
 }
+function canInsertTreeParent(node,index = driverTreeRenderIndex()){
+  if (!node || index.byId.get(node.id) !== node) return false;
+  const parent = treeParent(node,index), hidden = driverTreeHiddenNodes();
+  if (hidden.has(node.id) || (!parent && !hasTreeTools(node)) ||
+      (parent && (hidden.has(parent.id) || organizationObjectLocked(parent)))) return false;
+  // Wrapping shifts every visible level in the branch. Reject a fixed branch
+  // as one operation rather than leaving some descendants at the old level.
+  const pending = [node];
+  while (pending.length){
+    const n = pending.pop(), edge = index.parentEdges.get(n.id);
+    if (n.pinned === true || organizationObjectLocked(n) || (edge && organizationObjectLocked(edge)) ||
+        (n === node && edge && organizationObjectHidden(edge))) return false;
+    for (const child of treeChildren(n,index)) pending.push(child);
+  }
+  return true;
+}
+function insertTreeParent(node,title){
+  const index = driverTreeIndex();
+  title = typeof title === "string" ? title.trim() : "";
+  if (!title || title.length > 500 || !canInsertTreeParent(node,index)) return null;
+  const oldParent = treeParent(node,index), root = driverTreeRoot(node,index);
+  const direction = treeDirection(root,index);
+  pushHistory();
+  const wrapper = driverTreeNode(title,node,node,isKpiCard(node) ? emptyDriverMetric() : null);
+  state.nodes.push(wrapper);
+  if (oldParent){
+    const incoming = index.parentEdges.get(node.id), slot = state.edges.indexOf(incoming);
+    const newEdge = driverTreeEdge(oldParent,wrapper,direction);
+    // Keep a named output on its original owner when inserting a level.
+    if (incoming.fromPort && nodePortBinding(oldParent,incoming.fromPort,"output")){
+      newEdge.fromPort = incoming.fromPort;
+      delete newEdge.fromAnchor;
+    }
+    state.edges.splice(slot,0,newEdge);
+    reparentDriverEdge(node,wrapper,index,direction);
+  } else {
+    wrapper.treeRoot = true;
+    wrapper.treeDirection = direction;
+    delete node.treeRoot;
+    delete node.treeDirection;
+    state.edges.push(driverTreeEdge(wrapper,node,direction));
+  }
+  applyDriverTreePlacement(driverTreePlacement(oldParent ? root : wrapper,driverTreeIndex()));
+  driverTreeFocus(wrapper,false);
+  return wrapper;
+}
 function moveTreeTargets(node = singleSelectedNode(), index = driverTreeRenderIndex()){
   const parent = treeParent(node,index), edge = index.parentEdges.get(node?.id);
-  if (!parent || !edge || index.byId.get(node.id) !== node ||
-      [node,parent,edge].some(object => organizationObjectLocked(object))) return [];
-  const hidden = hiddenCanvasNodeIds();
-  for (const id of conditionalLensHiddenNodeIds()) hidden.add(id);
-  if (hidden.has(node.id)) return [];
+  if (!parent || !edge || index.byId.get(node.id) !== node || node.pinned === true ||
+      organizationObjectHidden(edge) || [node,parent,edge].some(object => organizationObjectLocked(object))) return [];
+  const hidden = driverTreeHiddenNodes();
+  if (hidden.has(node.id) || hidden.has(parent.id)) return [];
   const result = [], stack = [driverTreeRoot(parent,index)];
   while (stack.length){
     const possible = stack.pop();
@@ -221,12 +318,10 @@ function moveTreeTargets(node = singleSelectedNode(), index = driverTreeRenderIn
   }
   return result;
 }
-function moveTreeBranch(node, newParent){
-  const index = driverTreeIndex();
-  if (!newParent || !moveTreeTargets(node,index).includes(newParent)) return false;
+/* Callers validate before opening one undo transaction. Preserve the edge
+   itself when reparenting so its presentation and references survive. */
+function reparentDriverEdge(node,newParent,index,direction = treeDirection(newParent,index)){
   const edge = index.parentEdges.get(node.id), oldParent = treeParent(node,index);
-  const root = driverTreeRoot(oldParent,index);
-  pushHistory();
   // An edge appearance is page-local but its canonical endpoints are shared.
   // Fork only an actually shared relationship when its semantic source changes;
   // otherwise keep both edge and relationship IDs. Other pages remain intact.
@@ -238,10 +333,61 @@ function moveTreeBranch(node, newParent){
   if (edge.fromPort && !nodePortBinding(newParent,edge.fromPort,"output")){
     delete edge.fromPort;
     delete edge.fromPortUnresolved;
-    edge.fromAnchor = "mr";
+    edge.fromAnchor = direction === "down" ? "bc" : "mr";
   }
   normalizeEdgePortBindings(edge);
   delete newParent.branchCollapsed;
+  return edge;
+}
+function moveTreeBranch(node, newParent){
+  const index = driverTreeIndex();
+  if (!newParent || !moveTreeTargets(node,index).includes(newParent)) return false;
+  const root = driverTreeRoot(node,index);
+  pushHistory();
+  reparentDriverEdge(node,newParent,index);
+  applyDriverTreePlacement(driverTreePlacement(root,driverTreeIndex()));
+  driverTreeFocus(node,false);
+  return true;
+}
+function treeStructureActions(node, index = driverTreeRenderIndex()){
+  const actions = {up:false,down:false,indent:false,outdent:false};
+  const parent = treeParent(node,index), edge = index.parentEdges.get(node?.id);
+  if (!parent || !edge || index.byId.get(node.id) !== node) return actions;
+  const hidden = driverTreeHiddenNodes();
+  const writable = n => !!n && !hidden.has(n.id) && !organizationObjectLocked(n);
+  const edgeWritable = e => !!e && !organizationObjectLocked(e) && !organizationObjectHidden(e);
+  if (node.pinned === true || !writable(node) || !writable(parent) || !edgeWritable(edge)) return actions;
+  const siblings = treeChildren(parent,index), pos = siblings.indexOf(node);
+  const prev = siblings[pos-1], next = siblings[pos+1], grand = treeParent(parent,index);
+  const reorderable = n => writable(n) && n.pinned !== true && edgeWritable(index.parentEdges.get(n.id));
+  const eligibleParent = n => writable(n) && (!node.semanticId || n.semanticId !== node.semanticId);
+  actions.up = reorderable(prev);
+  actions.down = reorderable(next);
+  actions.indent = eligibleParent(prev);
+  actions.outdent = eligibleParent(grand);
+  return actions;
+}
+function editTreeStructure(node,action){
+  const index = driverTreeIndex();
+  if (treeStructureActions(node,index)[action] !== true) return false;
+  const parent = treeParent(node,index), root = driverTreeRoot(node,index);
+  const siblings = treeChildren(parent,index), pos = siblings.indexOf(node);
+  const edge = index.parentEdges.get(node.id);
+  pushHistory();
+  if (action === "up" || action === "down"){
+    // Swap just the two sibling slots. Other edges keep their rendering order.
+    const target = siblings[pos+(action === "up" ? -1 : 1)];
+    const a = state.edges.indexOf(edge), b = state.edges.indexOf(index.parentEdges.get(target.id));
+    [state.edges[a],state.edges[b]] = [state.edges[b],state.edges[a]];
+  } else {
+    const nextParent = action === "indent" ? siblings[pos-1] : treeParent(parent,index);
+    const after = action === "indent" ? treeChildren(nextParent,index).at(-1) : parent;
+    reparentDriverEdge(node,nextParent,index);
+    if (after){
+      state.edges.splice(state.edges.indexOf(edge),1);
+      state.edges.splice(state.edges.indexOf(index.parentEdges.get(after.id))+1,0,edge);
+    }
+  }
   applyDriverTreePlacement(driverTreePlacement(root,driverTreeIndex()));
   driverTreeFocus(node,false);
   return true;
@@ -290,27 +436,12 @@ function createKpiExample(point = viewCenter()){
   for (const {node,x,y} of driverTreePlacement(nodes[0],index)){
     node.x = x; node.y = y;
   }
-  const bounds = documentBounds(nodes);
-  // Center on the requested point if clear; otherwise place the example just
-  // to the right of existing content instead of covering the current diagram.
-  let dx = point.x-bounds.cx;
-  const dy = point.y-bounds.cy, pad = 64;
-  const y = bounds.y+dy;
-  const neighbors = state.nodes.map(nodeVisualRect).filter(r =>
-    r.y < y+bounds.h+pad && r.y+r.h > y-pad);
-  if (neighbors.some(r => r.x < bounds.x+dx+bounds.w+pad && r.x+r.w > bounds.x+dx-pad)){
-    dx = neighbors.reduce((max,r) => Math.max(max,r.x+r.w),-Infinity)+pad-bounds.x;
-  }
-  for (const n of nodes){ n.x += dx; n.y += dy; }
+  positionNewTree(nodes,point);
   state.nodes.push(...nodes);
   state.edges.push(...edges);
   setSelection("node",nodes[0].id);
   render();
-  const b = board.getBoundingClientRect();
-  view.k = Math.max(.2,Math.min(1.25,(b.width-64)/bounds.w,(b.height-64)/bounds.h));
-  view.x = b.width/2-(bounds.cx+dx)*view.k;
-  view.y = b.height/2-(bounds.cy+dy)*view.k;
-  applyView();
+  fitNewTree(nodes);
   announce("Added a revenue driver tree. Select a card to edit its metric or add a driver.");
   return nodes[0];
 }

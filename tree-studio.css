@@ -1,0 +1,103 @@
+/* Tree Builder uses a native modal so the canvas, its shortcuts and its
+   tab stops remain outside the editing surface. */
+.tree-studio {
+  --ts-dot: #007873;
+  position:fixed; inset:0; margin:auto;
+  width:min(850px,calc(100vw - 40px)); max-width:100%;
+  max-height:min(790px,calc(100dvh - 48px));
+  padding:0; color:var(--ink); background:var(--panel);
+  border:1px solid var(--line); border-radius:13px;
+  box-shadow:0 25px 90px #1017213d;
+  font-family:var(--ui); text-align:left;
+}
+.tree-studio[open]{display:flex;flex-direction:column}
+.tree-studio::backdrop{background:rgb(19 31 43 / .45)}
+:root[data-theme=dark] .tree-studio{--ts-dot:#74c8be}
+.tree-studio button,.tree-studio input,.tree-studio textarea,.tree-studio select{font-family:inherit;font-size:13px}
+.tree-studio button{min-height:33px}
+.tree-studio input,.tree-studio textarea,.tree-studio select{
+  min-width:0; width:100%;max-width:100%;background:var(--control);
+  border:1px solid var(--line);border-radius:6px;color:var(--ink);padding:7px 9px;
+}
+.tree-studio :is(textarea,input,select):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tree-studio button.primary{background:var(--accent);color:white}
+:root[data-theme=dark] .tree-studio button.primary{color:var(--paper)}
+.ts-head,.ts-body,.ts-footer{padding:18px 22px}
+.ts-head{display:flex;justify-content:space-between;gap:15px;align-items:flex-start;border-bottom:1px solid var(--line)}
+.ts-head>div{min-width:0}
+.ts-head>button{flex:none;min-width:34px;font-size:21px;line-height:1;padding:2px}
+.ts-head h2{font-size:23px;font-weight:720;line-height:1.2;overflow-wrap:anywhere}
+.ts-eyebrow{font-size:10px;font-weight:750;letter-spacing:.11em;text-transform:uppercase;color:var(--ts-dot);margin-bottom:6px}
+.ts-intro,.ts-help,.ts-summary{font-size:13px;color:var(--ink-2);line-height:1.45}
+.ts-intro{margin-top:5px}
+.ts-help{font-size:12px}
+.ts-body{min-height:0;overflow:auto;overscroll-behavior:contain}
+.ts-footer{flex:none;border-top:1px solid var(--line);padding-top:11px;padding-bottom:11px}
+.ts-footer-actions,.ts-history,.ts-inline,.ts-editor-tools,.ts-secondary{display:flex;gap:6px;align-items:center}
+.ts-footer-actions{justify-content:space-between}
+.ts-status:not(:empty){font-size:12px;color:var(--ink-2);margin-bottom:8px}
+.ts-section-title,.ts-label{color:var(--ink-2);font-size:12px;font-weight:700}
+.ts-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.ts-compose-grid,.ts-manage-grid{display:grid;grid-template-columns:minmax(0,1.32fr) minmax(225px,1fr);gap:18px}
+.ts-compose-editor{display:flex;flex-direction:column;gap:10px;position:relative;min-width:0}
+.ts-compose-editor>.ts-field:first-of-type>.ts-label{padding:4px 0}
+.ts-editor-tools{position:absolute;right:0;top:-3px}
+.ts-editor-tools button{min-height:24px;font-size:11px;padding:3px 7px}
+.tree-studio .ts-outline-input{resize:vertical;min-height:165px;height:215px;max-height:45dvh;line-height:1.65;font-family:var(--mono);tab-size:2}
+.ts-settings,.ts-btn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.ts-preview,.ts-navigator{background:var(--control);border:1px solid var(--line);border-radius:8px;min-width:0}
+.ts-preview{display:flex;flex-direction:column;align-self:stretch;padding:12px 14px}
+.ts-preview>.ts-summary{margin:5px 0 10px}
+.ts-preview-rows{max-height:335px;overflow:auto}
+.ts-preview-line,.ts-row{display:flex;gap:8px;align-items:center;min-width:0}
+.ts-preview-line{padding:6px 4px 6px calc(2px + var(--ts-depth)*13px);font-size:13px}
+.ts-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:var(--ts-dot)}
+.ts-row-title{min-width:0;overflow-wrap:anywhere}
+.ts-invalid{color:var(--danger)}
+.ts-manage-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.ts-manage-top .ts-field{flex-direction:row;align-items:center;gap:8px}
+.ts-manage-grid{grid-template-columns:minmax(0,1.45fr) minmax(220px,.85fr);align-items:start}
+.ts-find{display:flex;gap:4px;align-items:center;padding:7px;border-bottom:1px solid var(--line)}
+.ts-find input{flex:1;background:var(--panel)}
+.ts-find button{min-height:30px;min-width:30px;padding:0}
+.ts-find-status{color:var(--ink-2);font:11px var(--mono);white-space:nowrap}
+.ts-rows{padding:6px;max-height:min(46dvh,410px);min-height:120px;overflow:auto;overscroll-behavior:contain}
+.tree-studio .ts-row{width:100%;border:1px solid transparent;border-radius:5px;text-align:left;background:transparent;
+  color:var(--ink);font-size:13px;font-weight:500;padding:6px 7px 6px calc(8px + var(--ts-depth)*14px)}
+.tree-studio .ts-row[aria-level="1"]{font-weight:720}
+.tree-studio .ts-row:hover{background:var(--hover)}
+.tree-studio .ts-row[aria-selected="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.tree-studio .ts-row:focus-visible{outline-offset:-2px}
+.tree-studio .ts-row[data-find-match=true] .ts-row-title{text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
+.ts-note{margin-left:auto;font-size:10px;color:var(--ink-2)}
+.ts-actions{min-width:0}
+.ts-selected{padding:0 0 9px;border-bottom:1px solid var(--line)}
+.ts-selected h3{font-size:16px;line-height:1.3;overflow-wrap:anywhere;margin:3px 0 2px}
+.ts-actions>.ts-section-title{margin:10px 0 6px}
+.ts-btn-grid>button{font-size:12px}
+.ts-secondary{margin-top:11px;flex-wrap:wrap}
+.ts-secondary button{border-color:transparent;font-size:11px;padding:4px 6px}
+.ts-secondary [data-tree-action=delete]{color:var(--danger)}
+.ts-subform:not(:empty){margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+.ts-subform .ts-inline{margin-top:8px}
+.ts-chooser{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:8px}
+.ts-chooser button{display:flex;flex-direction:column;align-items:start;gap:6px;text-align:left;overflow-wrap:anywhere}
+.ts-chooser small{font-weight:400;color:var(--ink-2)}
+@media (max-width:600px){
+  .tree-studio{width:calc(100vw - 12px);max-height:calc(100dvh - 16px);border-radius:9px}
+  .ts-head,.ts-body,.ts-footer{padding:11px 12px}
+  .ts-head h2{font-size:19px}.ts-intro{font-size:12px}
+  .ts-compose-grid,.ts-manage-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+  .ts-preview-rows{max-height:120px}.ts-preview{padding:9px 12px}
+  .tree-studio .ts-outline-input{min-height:116px;height:145px}
+  .ts-rows{max-height:min(28dvh,230px);min-height:80px}
+  .ts-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px 9px;align-items:start}
+  .ts-selected,.ts-secondary,.ts-subform{grid-column:1/-1}
+  .ts-selected h3{font-size:14px}
+  .ts-actions>.ts-section-title{margin:0;grid-row:2}
+  .ts-actions>.ts-btn-grid{grid-row:3;gap:4px}
+  .ts-btn-grid button{padding:4px 2px}
+  .ts-secondary{margin:0}
+  .ts-manage-top{margin-bottom:8px}.ts-footer-actions button{padding:5px 8px}
+  .ts-foot-actions,.ts-footer-actions>.ts-inline{gap:4px}
+}

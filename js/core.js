@@ -99,7 +99,7 @@ const SWIMLANE_DEFAULT = {
   vertical:{ w:220, h:480, titleSize:48 }
 };
 const TODO_COLOR_DEFAULT = "#E9E2F8";
-const APP_VERSION = "v1.52.0";
+const APP_VERSION = "v1.53.0";
 const DEFAULT_GRID_SIZE = 24;
 const GRID_SNAP = DEFAULT_GRID_SIZE;   // legacy/default spacing; editing settings may override it
 const ALIGN_GUIDE_SCREEN_THRESHOLD = 6;
@@ -844,6 +844,7 @@ function cleanEdgeForDocument(e){
 }
 function cleanNodeForDocument(n){
   const out = {...n};
+  normalizeTreeAppearance(out);
   if (isKpiCard(out)) out.kpi = normalizeKpi(out.kpi); else delete out.kpi;
   if (out.type !== "concept" || out.branchCollapsed !== true) delete out.branchCollapsed;
   normalizeNodeDecoration(out);
@@ -1037,6 +1038,7 @@ function applyDocument(d, opts = {}){
   setCustomStatuses(migrated.meta ? migrated.meta.customStatuses : []);
   for (const n of state.nodes){
     if (!n) continue;
+    normalizeTreeAppearance(n);
     if (isKpiCard(n)) n.kpi = normalizeKpi(n.kpi); else delete n.kpi;
     if (n.type !== "concept" || n.branchCollapsed !== true) delete n.branchCollapsed;
     normalizeNodeDecoration(n);
