@@ -301,7 +301,7 @@ function nodeKindLabel(n){
 function buildNodeSelectionDropdown(panel, primary, targets){
   menuContextHeader(panel, "node", targets.length > 1 ? primary.title : `${nodeKindLabel(primary)} · ${primary.title || "Untitled"}`, targets.length);
   if (targets.length === 1 && hasTreeTools(primary))
-    menuSubmenu(panel,"selection-tree","Mind map",body => treeMenuCommands(body,primary,menuCommand));
+    menuSubmenu(panel,"selection-tree","Tree",body => treeMenuCommands(body,primary,menuCommand));
 
   menuSubmenu(panel, "selection-content", "Content", body => {
     menuCommand(body, targets.length > 1 ? `Edit primary: ${primary.title || "Untitled"}`
@@ -583,7 +583,7 @@ function updateDropdownMenus(){
 }
 
 function treeMenuCommands(panel, node, item){
-  const ids = ["addTreeChild","addTreeSibling","moveTreeBranch","toggleTreeBranch","arrangeDriverTree"];
+  const ids = ["manageTreeOutline","addTreeChild","addTreeSibling","moveTreeBranch","toggleTreeBranch","arrangeDriverTree"];
   if (isKpiCard(node)) ids.push("editKpiCard");
   for (const id of ids){
     const cmd = commandDefinition(id);
@@ -598,7 +598,7 @@ function nodeMenu(n, x, y){
   showCtx(x, y, m => {
     ctxHeader(m, "node", targets.length > 1 ? `${targets.length} nodes selected` : n.title || "Untitled");
     if (targets.length === 1 && hasTreeTools(n))
-      ctxGroup(m,"node:tree","Mind map",body => treeMenuCommands(body,n,ctxItem));
+      ctxGroup(m,"node:tree","Tree",body => treeMenuCommands(body,n,ctxItem));
     ctxGroup(m, "node:content", "Content", panel => {
       ctxItem(panel, n.type === "text" || n.type === "status" ? "Edit text" : "Edit title",
         () => startInlineEditor("node", n.id), {kbd:"dbl-click"});
