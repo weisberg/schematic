@@ -607,7 +607,7 @@ function generateMarkdownOutline(){
   const outlineRoots = state.nodes.filter(n => n.type === "concept" || n.type === "todo" || n.type === "note");
   const tree = driverTreeIndex();
   const members = new Set([...tree.parents.keys(), ...tree.children.keys(),
-    ...outlineRoots.filter(isKpiCard).map(n => n.id)]);
+    ...outlineRoots.filter(n => n.treeRoot === true || isKpiCard(n)).map(n => n.id)]);
   const incoming = new Set(tree.parents.keys()), legacyChildren = new Map();
   for (const e of state.edges){
     if (e.kind !== "link" || members.has(e.from) || members.has(e.to)) continue;

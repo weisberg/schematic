@@ -56,25 +56,26 @@ function parseTreeOutline(text, {append = false, literal = false} = {}){
 
 // A new tree is placed as a unit. Leave room for existing items and do not
 // move them, even if a pasted hierarchy is much wider than the viewport.
-function positionNewTree(nodes,point){
+function positionNewTree(nodes,point,{gutterX=0,gutterY=0} = {}){
   const bounds = documentBounds(nodes);
   if (!bounds) return;
   const pad = 64;
-  let left = point.x-bounds.w/2;
-  const top = point.y-bounds.h/2;
+  const w = bounds.w+2*gutterX, h = bounds.h+2*gutterY;
+  let left = point.x-w/2;
+  const top = point.y-h/2;
   const neighbors = [];
   for (const node of state.nodes){
     const r = nodeVisualRect(node);
-    if (r.y < top+bounds.h+pad && r.y+r.h > top-pad && r.x+r.w+pad > left) neighbors.push(r);
+    if (r.y < top+h+pad && r.y+r.h > top-pad && r.x+r.w+pad > left) neighbors.push(r);
   }
   // Skip only obstructing neighbors. A distant island of existing content
   // must not push a new tree thousands of pixels past a perfectly usable gap.
   neighbors.sort((a,b) => a.x-b.x);
   for (const r of neighbors){
-    if (r.x >= left+bounds.w+pad) break;
+    if (r.x >= left+w+pad) break;
     left = Math.max(left,r.x+r.w+pad);
   }
-  for (const node of nodes){ node.x += left-bounds.x; node.y += top-bounds.y; }
+  for (const node of nodes){ node.x += left+gutterX-bounds.x; node.y += top+gutterY-bounds.y; }
 }
 function fitNewTree(nodes){
   const bounds = documentBounds(nodes), b = board.getBoundingClientRect();
@@ -102,6 +103,7 @@ function createTreeFromOutline(text, {parent = null, after = null, kind = "conce
   if (parent != null){
     const index = driverTreeIndex();
     if (index.byId.get(parent.id) !== parent) return fail("Choose an existing concept or KPI card on this page.");
+    if (isMindMapNode(parent,index)) return fail("Use the Mind Maps tools to add topics to a map.");
     if (!organizationCanMutateObject(parent,false)) return fail("Unlock the parent before adding branches.");
     if (driverTreeHiddenNodes().has(parent.id)) return fail("Reveal the parent before adding branches.");
     root = driverTreeRoot(parent,index);

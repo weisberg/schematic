@@ -1497,6 +1497,19 @@ function drawNode(n){
     }
   }
   if (isKpiCard(n)) drawKpiControls(g,n,r,t);
+  else if (n.type === "concept" && n.branchCollapsed && treeChildren(n).length){
+    // Keep a folded branch discoverable even when its descendants and links
+    // are off the canvas. The badge sits above the node, clear of its ports.
+    const kids = treeChildren(n).length, w = 20 + String(kids).length * 7;
+    const x = mindMapSide(n) === "left" ? 4 : r.w-w-4;
+    const toggle = el("g",{"data-driver-action":"toggle","data-driver-node":n.id,
+      transform:`translate(${x},-16)`,role:"button",tabindex:"0",cursor:"pointer",
+      "aria-expanded":"false","aria-label":`Expand ${kids} branches under ${n.title || "Untitled"}`},g);
+    el("title",{},toggle).textContent = `Expand ${n.title || "this branch"}`;
+    el("rect",{width:w,height:17,rx:8.5,fill:t.panel,stroke:t.accent,"stroke-width":1.2},toggle);
+    el("text",{x:w/2,y:12,"text-anchor":"middle",fill:t.accent,"font-family":"Archivo, sans-serif",
+      "font-size":11,"font-weight":700,"pointer-events":"none"},toggle).textContent = "+" + kids;
+  }
   preserveReadableNodeText(g, n);
   if (typeof formattingDecorateGroup === "function")
     formattingDecorateGroup(g,n);

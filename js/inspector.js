@@ -287,6 +287,7 @@ function renderNodeTitleField(n){
       n.title = v;
       if (typeof styleMarkComponentOverride === "function")
         styleMarkComponentOverride(n,"title",true);
+      reflowEditedMindMapTopic(n);
       const headerName = document.querySelector("#inspTitle .inspector-name");
       if (headerName) headerName.textContent = v;
       drawOnly();
@@ -468,7 +469,7 @@ function openTreeMovePicker(n = singleSelectedNode()){
   if (!treeParent(n) || !organizationCanMutateObject(n)) return false;
   if (singleSelectedNode()?.id !== n.id){ setSelection("node",n.id); render(); }
   if (compactWorkspace?.matches) setCompactInspectorOpen(true);
-  openInspectorSection("tree:branch");
+  openInspectorSection(isMindMapNode(n) ? "mindmap:topics" : "tree:branch");
   const panel = document.getElementById("treeMovePicker");
   const trigger = document.getElementById("treeMoveBranchButton");
   if (!panel || !trigger) return false;
@@ -528,16 +529,22 @@ function openTreeMovePicker(n = singleSelectedNode()){
   if (!targets.length) announce(intro.textContent);
   return true;
 }
-function renderTreeBranchInspector(){
-  inspectorSection("tree:branch", "Tree branches", () => {
+function renderTreeBranchInspector(node){
+  const map = isMindMapNode(node);
+  inspectorSection(map ? "mindmap:topics" : "tree:branch", map ? "Mind-map topics" : "Tree branches", () => {
+    if (map){
+      const hint = document.createElement("p"); hint.className = "helper";
+      hint.textContent = "On the canvas: Tab adds a subtopic. Enter adds a sibling (a branch at the center). F2 renames a topic.";
+      appendInspector(hint);
+    }
     const actions = document.createElement("div");
     actions.className = "editing-inspector-actions";
-    for (const id of ["manageTreeOutline","addTreeChild","addTreeSibling","toggleTreeBranch","arrangeDriverTree","moveTreeBranch"]){
+    for (const id of treeSurfaceCommands(node)){
       const command = commandDefinition(id);
       const button = mkBtn(commandLabel(command), () => executeCommand(id));
       button.disabled = !commandIsEnabled(command);
       button.title = button.disabled ? commandDisabledReason(command) : commandTooltip(command);
-      if (id === "moveTreeBranch"){
+      if (id === "moveTreeBranch" || id === "moveMindMapBranch"){
         button.id = "treeMoveBranchButton";
         button.setAttribute("aria-controls","treeMovePicker");
         button.setAttribute("aria-expanded","false");
@@ -755,12 +762,12 @@ function renderInspectorContent(){
     if (!n){ clearSelection(); renderHelp(); return; }
     const kpi = isKpiCard(n);
     const treeTools = hasTreeTools(n);
-    const kind = kpi ? "KPI card" : n.type === "concept" ? "Concept node" : n.type === "frame" ? "Frame" : n.type === "swimlane" ? "Swimlane"
+    const kind = kpi ? "KPI card" : isMindMapNode(n) ? "Mind-map topic" : n.type === "concept" ? "Concept node" : n.type === "frame" ? "Frame" : n.type === "swimlane" ? "Swimlane"
                : n.type === "todo" ? "To-do list" : n.type === "note" ? "Rich note"
                : n.type === "text" ? "Plain text" : n.type === "status" ? "Status node" : "Table node";
     setInspectorHeader(kind, n.title, {kind:"node", color:n.color || themeColors().ink});
     if (kpi) renderKpiInspector(n);
-    if (treeTools) renderTreeBranchInspector();
+    if (treeTools) renderTreeBranchInspector(n);
     if (typeof renderPagesInspectorForObject === "function") renderPagesInspectorForObject(n);
     if (typeof renderOrganizationInspectorForObject === "function") renderOrganizationInspectorForObject(n);
     if (typeof renderMetadataInspectorForObject === "function") renderMetadataInspectorForObject(n);
@@ -1780,17 +1787,19 @@ function renderHelp(){
   primary.id = "inspectorAddShape";
   primary.setAttribute("aria-haspopup", "dialog");
   primary.setAttribute("aria-controls", "shapeLibrary");
-  const idea = mkBtn(empty ? "Create central idea" : "Add concept",
+  const idea = mkBtn("Add concept",
     () => executeCommand("addConcept", {source:"inspector-start"}));
   idea.id = "inspectorStartConcept";
-  idea.setAttribute("aria-label", empty ? "Create a central concept node" : "Add a concept node");
+  idea.setAttribute("aria-label", "Add a concept node");
   const actions = document.createElement("div");
   actions.className = "inspector-start-actions";
   actions.append(primary, idea);
   actions.appendChild(mkBtn("Add text",
     () => executeCommand("addText", {source:"inspector-start"})));
   actions.appendChild(mkBtn("Build a tree…",
-    () => executeCommand("newTreeOutline", {source:"inspector-start"})));
+    () => { activateRibbonTab("trees"); executeCommand("newTreeOutline", {source:"inspector-start"}); }));
+  actions.appendChild(mkBtn("New mind map",
+    () => { activateRibbonTab("mindmap"); executeCommand("addMindMapRoot", {source:"inspector-start"}); }));
   card.append(eyebrow, title, intro, actions);
   h.appendChild(card);
 
@@ -1802,7 +1811,7 @@ function renderHelp(){
 
   const tip = document.createElement("p");
   tip.className = "inspector-start-tip";
-  tip.innerHTML = `<b>Mind-map flow:</b> select an idea, press <kbd>Tab</kbd>, type the branch name, then press <kbd>Enter</kbd>.`;
+  tip.innerHTML = `<b>Mind Maps → Quick capture</b> turns a list of ideas into branches. Put one idea on each line.`;
   h.appendChild(tip);
 
   const details = document.createElement("details");
@@ -2084,13 +2093,16 @@ function customColorRow(current, apply, opts = {}){
     if (opts.onCommit) opts.onCommit();
   });
 
+  let edited = false;
   txt.addEventListener("input", () => {
+    edited = true;
     const n = colorBaseHex(txt.value);
     showValid();
     if (n){ base = n; well.value = base; applyComposed(false); }   // live once valid
   });
   const commit = () => {
     const n = colorBaseHex(txt.value);
+    edited = false;
     if (n){ base = n; showValid(); well.value = base; syncText(base); applyComposed(true, true); return true; }
     if (txt.value.trim() !== ""){ showInvalid(); return false; }
     return true;
@@ -2098,7 +2110,7 @@ function customColorRow(current, apply, opts = {}){
   txt.addEventListener("keydown", ev => {
     if (ev.key === "Enter"){ ev.preventDefault(); if (commit() && opts.onCommit) opts.onCommit(); }
   });
-  txt.addEventListener("blur", commit);
+  txt.addEventListener("blur", () => { if (edited || !opts.context) commit(); });
   txt.addEventListener("pointerdown", ev => ev.stopPropagation());  // don't let menu-close swallow focus
 
   const copy = document.createElement("button");
@@ -2162,10 +2174,12 @@ function sizeStepper(current, lo, hi, step, apply, opts = {}){
   const unit = document.createElement("span");
   unit.className = "sizeunit"; unit.textContent = opts.unit || "px";
   const clamp = v => Math.min(hi, Math.max(lo, v));
-  const setVal = (v, commit) => { v = clamp(v); num.value = String(v); apply(v, commit); };
+  let edited = false;
+  const setVal = (v, commit) => { edited = false; v = clamp(v); num.value = String(v); apply(v, commit); };
   dec.addEventListener("click", () => setVal((parseFloat(num.value)||current) - step, true));
   inc.addEventListener("click", () => setVal((parseFloat(num.value)||current) + step, true));
   num.addEventListener("input", () => {
+    edited = true;
     const v = parseFloat(num.value);
     if (isFinite(v) && v >= lo && v <= hi) apply(v, false);      // live within range
   });
@@ -2174,7 +2188,9 @@ function sizeStepper(current, lo, hi, step, apply, opts = {}){
     else if (ev.key === "ArrowUp"){ ev.preventDefault(); setVal((parseFloat(num.value)||current)+step, true); }
     else if (ev.key === "ArrowDown"){ ev.preventDefault(); setVal((parseFloat(num.value)||current)-step, true); }
   });
-  num.addEventListener("blur", () => setVal(parseFloat(num.value)||current, true));
+  num.addEventListener("blur", () => {
+    if (edited || !opts.context) setVal(parseFloat(num.value)||current, true);
+  });
   num.addEventListener("pointerdown", ev => ev.stopPropagation());
   row.append(dec, num, unit, inc);
   return row;

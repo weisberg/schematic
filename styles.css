@@ -1183,47 +1183,60 @@
                     border-bottom-width:2px;border-radius:4px;padding:3px 7px;width:max-content}
 
   /* ---------- Context menu ---------- */
-  #ctxMenu{position:fixed;z-index:30;display:none;width:280px;max-width:calc(100vw - 8px);background:var(--panel);
-    border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 32px rgba(10,20,30,.18);
-    padding:5px;font-family:var(--ui);user-select:none;max-height:calc(100vh - 8px);overflow-y:auto}
-  #ctxMenu .ctxhead{display:grid;grid-template-columns:28px minmax(0,1fr);gap:9px;align-items:center;
-                    margin:-5px -5px 4px;padding:11px 13px;border-bottom:1px solid var(--line)}
-  #ctxMenu .ctxicon{width:22px;height:22px;color:var(--muted)}
-  #ctxMenu .ctxhead>div{display:flex;min-width:0;flex-direction:column;gap:2px}
-  #ctxMenu .ctxhead small{font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
-  #ctxMenu .ctxhead strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--ink)}
-  #ctxMenu .ctxgroup{margin:0 -1px;border-bottom:1px solid var(--line)}
-  #ctxMenu .ctxgroup:last-child{border-bottom:none}
-  #ctxMenu .ctxgroup>summary,#ctxMenu .ctxsubmenu>summary{list-style:none;display:flex;align-items:center;
-    justify-content:space-between;gap:12px;color:var(--ink);cursor:pointer}
-  #ctxMenu .ctxgroup>summary{padding:8px 9px;border-radius:6px;font-size:12.5px;font-weight:650}
-  #ctxMenu .ctxgroup>summary::-webkit-details-marker,#ctxMenu .ctxsubmenu>summary::-webkit-details-marker{display:none}
-  #ctxMenu .ctxgroup>summary:hover,#ctxMenu .ctxgroup[open]>summary{background:var(--hover)}
-  #ctxMenu .ctxgroup>summary:focus-visible,#ctxMenu .ctxsubmenu>summary:focus-visible{
-    outline:2px solid var(--accent);outline-offset:-2px}
-  #ctxMenu .ctxgroup>summary .disclosure-chevron,#ctxMenu .ctxsubmenu>summary .disclosure-chevron{
-    transform:rotate(-90deg)}
-  #ctxMenu .ctxgroup[open]>summary .disclosure-chevron,#ctxMenu .ctxsubmenu[open]>summary .disclosure-chevron{
-    transform:rotate(0)}
-  #ctxMenu .ctxgroupbody{padding:3px 0 6px}
-  #ctxMenu .ctxsubmenu{margin:2px 6px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
-  #ctxMenu .ctxsubmenu>summary{padding:7px 8px;border-radius:6px;font-size:12px;font-weight:550}
-  #ctxMenu .ctxsubmenu>summary:hover,#ctxMenu .ctxsubmenu[open]>summary{background:var(--accent-soft)}
-  #ctxMenu .ctxsubmenubody{padding:2px 0 5px;border-top:1px solid var(--line)}
-  #ctxMenu .ctxitem{display:flex;justify-content:space-between;align-items:center;gap:18px;width:100%;
-    border:none;background:none;border-radius:6px;padding:7px 10px;font-size:12.5px;font-weight:500;
-    color:var(--ink);cursor:pointer;text-align:left}
-  #ctxMenu .ctxitem:hover{background:var(--accent-soft)}
-  #ctxMenu .ctxitem:disabled{cursor:not-allowed;color:var(--muted);opacity:.55}
-  #ctxMenu .ctxitem:disabled:hover{background:none}
+  /* Keep the root anchored. A fixed secondary pane escapes the scrollable
+     root, then becomes a single drill-down surface where two panes won't fit. */
+  #ctxMenu,.ctx-current{
+    position:fixed;z-index:48;background:var(--panel);color:var(--ink);border:1px solid var(--line);
+    border-radius:11px;box-shadow:0 12px 34px #101c3021,0 2px 7px #101c300e;
+    padding:6px;font:500 12.5px/1.3 var(--ui);user-select:none;
+    max-height:calc(100vh - 12px);max-height:calc(100dvh - 12px);overflow:auto;overscroll-behavior:contain;
+    scrollbar-width:thin;overflow-wrap:anywhere}
+  #ctxMenu{display:none;width:min(280px,calc(100vw - 12px))}
+  #ctxMenu.ctx-stacked:has(.ctx-current){visibility:hidden}
+  #ctxMenu .ctx-current{visibility:visible;z-index:49}
+  #ctxMenu .ctxhead{display:flex;align-items:center;gap:10px;padding:6px 8px 10px}
+  #ctxMenu .ctxhead>svg{flex:none;width:22px;height:22px;color:var(--ink-2)}
+  #ctxMenu .ctxhead>div{display:flex;min-width:0;flex-direction:column;gap:1px}
+  #ctxMenu .ctxhead small{font-size:10px;font-weight:650;color:var(--ink-2)}
+  #ctxMenu .ctxhead strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:680}
+  #ctxMenu :is(summary,.ctxitem,.ctx-back){
+    display:flex;align-items:center;gap:9px;width:100%;min-height:32px;list-style:none;cursor:pointer;
+    padding:6px 9px;border:0;border-radius:6px;background:none;color:var(--ink);text-align:left;
+    font:500 12.5px/1.3 var(--ui)}
+  #ctxMenu summary::-webkit-details-marker{display:none}
+  #ctxMenu :is(summary,.ctx-back) .disclosure-chevron{transform:rotate(-90deg);margin-left:auto;width:14px;height:14px}
+  #ctxMenu :is(summary,.ctxitem,.ctx-back):hover,#ctxMenu details[open]>summary{background:var(--accent-soft);color:var(--accent)}
+  #ctxMenu :is(button,summary):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  #ctxMenu .ctx-glyph{flex:none;width:16px;height:16px;color:var(--ink-2)}
+  #ctxMenu :is(summary,.ctxitem):hover .ctx-glyph,#ctxMenu details[open]>summary .ctx-glyph,
+  #ctxMenu .danger .ctx-glyph,#ctxMenu .ctx-add-shape .ctx-glyph{color:inherit}
+  #ctxMenu .ctxitem kbd{margin-left:auto;flex:none;font:500 11px var(--mono);color:var(--ink-2)}
+  #ctxMenu .ctx-add-shape kbd{color:inherit}
+  #ctxMenu .ctxitem[aria-pressed=true]::after{content:"✓";margin-left:auto;color:var(--accent)}
+  #ctxMenu .ctxitem:disabled{cursor:not-allowed;color:var(--muted);opacity:.68;background:none}
   #ctxMenu .ctxitem.danger{color:var(--danger)}
-  #ctxMenu .ctxitem.danger:hover{background:#FBEFEF}
-  #ctxMenu .ctxitem kbd{font-family:var(--mono);font-size:9.5px;color:var(--muted);
-    background:#F0F3F6;border:1px solid var(--line);border-radius:4px;padding:1px 5px}
-  #ctxMenu .sep{height:1px;background:var(--line);margin:5px 4px}
-  #ctxMenu .ctxlabel{font-size:10px;letter-spacing:.08em;text-transform:uppercase;
-    color:var(--muted);padding:6px 10px 2px}
-  #ctxMenu .ctxhint{font-size:11px;line-height:1.35;color:var(--muted);padding:3px 10px 5px}
+  #ctxMenu .ctxitem.danger:hover{background:color-mix(in srgb,var(--danger) 11%,var(--panel));color:var(--danger)}
+  #ctxMenu .ctxquick{display:flex;gap:2px;padding:3px;margin:0 0 5px;
+    border:1px solid var(--line);border-radius:8px;background:var(--control)}
+  #ctxMenu .ctxquick .ctxitem{flex:1 1 0;justify-content:center;padding:5px 2px;flex-direction:column;
+    gap:4px;min-width:0;min-height:46px;text-align:center;font-size:10.5px;font-weight:600}
+  #ctxMenu .ctxquick .ctx-glyph{width:17px;height:17px}
+  #ctxMenu .ctxquick [data-ctx-action="swap-direction"]{flex-grow:1.4}
+  #ctxMenu .ctx-back{position:sticky;top:-6px;background:var(--panel);z-index:2;font-weight:700;
+    color:var(--ink-2);margin-bottom:4px;border-radius:0;border-bottom:1px solid var(--line)}
+  #ctxMenu .ctx-back .disclosure-chevron{margin:0;transform:rotate(90deg)}
+  #ctxMenu details[open]>:is(.ctxgroupbody,.ctxsubmenubody):not(.ctx-current){display:contents}
+  #ctxMenu :is(.ctxgroupbody,.ctxsubmenubody):not(.ctx-current)>:not(details[open]),
+  #ctxMenu :is(.ctxgroupbody,.ctxsubmenubody):not(.ctx-current)>details[open]>summary{display:none}
+  #ctxMenu .sep{height:1px;background:var(--line);margin:5px 6px}
+  #ctxMenu .ctxlabel{font-size:10px;letter-spacing:.06em;text-transform:uppercase;
+    font-weight:650;color:var(--ink-2);padding:7px 9px 3px}
+  #ctxMenu .ctxhint{font-size:12px;line-height:1.45;color:var(--ink-2);padding:3px 9px 6px}
+  #ctxMenu .shape-glyph{width:24px;height:18px;color:var(--ink-2);--shape-glyph-fill:var(--accent-soft)}
+  #ctxMenu .swrow select{min-width:0;width:100%;font:500 12.5px var(--ui)}
+  @media (pointer:coarse){
+    #ctxMenu :is(summary,.ctxitem,.ctx-back){min-height:42px}
+  }
   #ctxMenu .swrow{display:flex;gap:5px;padding:4px 10px 6px}
   #ctxMenu .color-picker{margin:5px 8px 7px;width:auto}
   #ctxMenu .color-picker>.color-picker-summary{grid-template-columns:30px minmax(0,1fr) 16px;min-height:42px;padding:5px 8px}
@@ -1236,11 +1249,12 @@
   #ctxMenu .color-override{padding:2px 0}
   #ctxMenu .color-override>.colorinherit{width:calc(100% - 16px);margin:4px 8px 0}
   #ctxMenu .kindrow{display:flex;gap:4px;padding:4px 8px 6px}
-  #ctxMenu .kindrow button{flex:1;font-family:var(--mono);font-size:10.5px;padding:4px 2px;border-radius:5px}
-  #ctxMenu .kindrow button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  #ctxMenu .kindrow button{flex:1;font:600 12px var(--ui);min-height:32px;padding:4px 2px;border-radius:6px}
   #ctxMenu .shaperow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px 8px 6px}
-  #ctxMenu .shaperow button{font-family:var(--ui);font-size:9.5px;line-height:1.1;padding:5px 3px;border-radius:5px}
-  #ctxMenu .shaperow button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  #ctxMenu .shaperow button{display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:4px;min-height:54px;font:550 11px/1.15 var(--ui);padding:6px 3px;border-radius:6px;white-space:normal}
+  #ctxMenu :is(.kindrow,.shaperow) button.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+  #ctxMenu .shaperow button.on .shape-glyph{color:inherit;--shape-glyph-fill:var(--panel)}
 
   /* ---------- Editing fundamentals ---------- */
   .editing-toolbar{position:absolute;z-index:13;left:12px;bottom:12px;display:flex;align-items:center;gap:8px;

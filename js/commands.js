@@ -28,6 +28,27 @@ function commandHasTables(){ return state.nodes.some(node => node.type === "tabl
 function commandHasSearchResults(){
   return typeof searchResults !== "undefined" && searchResults.length > 0;
 }
+function selectedHierarchyConcept(){
+  const n = singleSelectedNode();
+  return n?.type === "concept" && !isMindMapNode(n) ? n : null;
+}
+function selectedMapTopic(){
+  const n = singleSelectedNode();
+  return n && isMindMapNode(n) ? n : null;
+}
+function fitBranchDiagram(node){
+  if (!node) return false;
+  const index = driverTreeIndex(), root = driverTreeRoot(node,index), hidden = driverTreeHiddenNodes();
+  const visible = treeOutlineWalk(root,index).map(row => row.node).filter(n => !hidden.has(n.id));
+  if (!visible.length) return false;
+  fitNewTree(visible);
+  return true;
+}
+function treeSurfaceCommands(node){
+  return isMindMapNode(node)
+    ? ["addMindMapChild","addMindMapSibling","captureMindMapIdeas","toggleMindMapBranch","flipMindMapBranch","moveMindMapBranch","balanceMindMap","fitMindMap"]
+    : ["manageTreeOutline","addTreeChild","addTreeSibling","toggleTreeBranch","arrangeDriverTree","moveTreeBranch"];
+}
 
 const CORE_COMMAND_DEFINITIONS = [
   { id:"new", label:"New", description:"Start a new diagram", action:newDoc },
@@ -51,7 +72,7 @@ const CORE_COMMAND_DEFINITIONS = [
     enabled:commandHasNodeSelection },
   { id:"copy", label:"Copy", shortcut:"Ctrl/Cmd+C", description:"Copy the selected nodes",
     action:() => { copySelection(false); updateCommandStates(); }, enabled:commandHasNodeSelection },
-  { id:"paste", label:"Paste", shortcut:"Ctrl/Cmd+V", description:"Paste copied nodes", action:pasteSelection,
+  { id:"paste", label:"Paste", shortcut:"Ctrl/Cmd+V", description:"Paste copied nodes", action:({point}) => pasteSelection(point),
     enabled:commandHasClipboard },
   { id:"duplicate", label:"Duplicate", shortcut:"Ctrl/Cmd+D", description:"Duplicate the selected nodes",
     action:duplicateSelection, enabled:commandHasNodeSelection },
@@ -65,36 +86,85 @@ const CORE_COMMAND_DEFINITIONS = [
     description:"Add a linked concept beside the selected node", action:addChildConcept,
     enabled:commandHasSingleContentNode },
 
-  { id:"newTreeOutline", category:"mindmap", label:"New tree…", paletteLabel:"Build a tree from an outline",
+  { id:"newTreeOutline", category:"trees", label:"New tree…", paletteLabel:"Build a tree from an outline",
     description:"Write or paste a hierarchy and preview it before adding it to the canvas",
     scope:"application", action:({point}) => openTreeStudio({mode:"new",point}) },
-  { id:"manageTreeOutline", category:"mindmap", label:"Edit tree…", paletteLabel:"Edit tree structure",
+  { id:"manageTreeOutline", category:"trees", label:"Edit tree…", paletteLabel:"Edit tree structure",
     description:"Browse the trees on this page, rename nodes, and organize whole branches",
-    scope:"application", action:() => openTreeStudio({mode:"manage",node:singleSelectedNode()}) },
-  { id:"addMindMapRoot", category:"mindmap", label:"Central idea", description:"Start a mind map with a plain concept",
-    mutatesDocument:true, mutationKind:"model", action:({point}) => addNodeCentered("concept",point || viewCenter(),{treeRoot:true}) },
-  { id:"addKpiRoot", category:"mindmap", label:"KPI card", paletteLabel:"Add KPI driver card",
+    scope:"application", action:() => openTreeStudio({mode:"manage",node:selectedHierarchyConcept()}) },
+  { id:"addMindMapRoot", category:"mindmap", label:"New mind map", description:"Name a central topic and grow ideas on both sides",
+    mutatesDocument:true, mutationKind:"model", action:({point}) => newMindMap(point) },
+  { id:"convertToMindMap", category:"mindmap", label:"Use as mind map", description:"Make the selected concept or its existing hierarchy a two-sided mind map",
+    enabled:() => canConvertToMindMap(singleSelectedNode()), disabledReason:"Select an editable concept or a hierarchy without KPI cards or protected branches.",
+    scope:"selection", mutatesDocument:true, mutationKind:"model", action:() => convertToMindMap(singleSelectedNode()) },
+  { id:"addMindMapChild", category:"mindmap", label:"Add subtopic", description:"Add an idea branching from this topic (Tab on the canvas)",
+    enabled:() => canAddMindMapTopics(selectedMapTopic()), disabledReason:"Select an editable mind-map topic.",
+    scope:"selection", mutatesDocument:true, mutationKind:"model", action:() => addMindMapChild() },
+  { id:"addMindMapSibling", category:"mindmap", label:"Add sibling topic", description:"Add another idea at the same level (Enter on the canvas)",
+    enabled:() => { const n = selectedMapTopic(); return !!n && canAddMindMapTopics(treeParent(n)) && !organizationObjectLocked(n); },
+    disabledReason:"Select a topic below the center with an editable parent.",
+    scope:"selection", mutatesDocument:true, mutationKind:"model", action:() => addMindMapSibling() },
+  { id:"captureMindMapIdeas", category:"mindmap", label:"Quick capture…", paletteLabel:"Quick capture mind-map ideas",
+    description:"Paste or type one idea per line to add several subtopics at once", scope:"selection",
+    enabled:() => canAddMindMapTopics(selectedMapTopic()), disabledReason:"Select an editable mind-map topic.", action:() => openMindMapCapture() },
+  { id:"flipMindMapBranch", category:"mindmap", label:"Switch side", description:"Move this entire main branch to the opposite side of the central topic",
+    enabled:() => canFlipMindMapBranch(selectedMapTopic()), disabledReason:"Select a movable topic below the center.",
+    scope:"selection", mutatesDocument:true, action:() => flipMindMapBranch(singleSelectedNode()) },
+  { id:"balanceMindMap", category:"mindmap", label:"Balance map", description:"Redistribute branches between both sides of the central topic",
+    enabled:() => canBalanceMindMap(selectedMapTopic()), disabledReason:"Select a mind map with movable branches.",
+    scope:"selection", mutatesDocument:true, action:() => balanceMindMap(singleSelectedNode()) },
+  { id:"toggleMindMapBranch", category:"mindmap", label:() => selectedMapTopic()?.branchCollapsed ? "Unfold topics" : "Fold topics",
+    description:"Hide or reveal this topic’s descendants", enabled:() => { const n=selectedMapTopic(); return !!treeChildren(n).length && canAddMindMapTopics(n); },
+    disabledReason:"Select a topic with subtopics in an editable map.", scope:"selection", mutatesDocument:true, action:() => toggleTreeBranch() },
+  { id:"moveMindMapBranch", category:"mindmap", label:"Move topic…", description:"Choose a new parent topic in this mind map",
+    enabled:() => !!moveTreeTargets(selectedMapTopic()).length, disabledReason:"Select a movable topic with another available parent.",
+    scope:"selection", action:() => openTreeMovePicker() },
+  { id:"focusMindMap", category:"mindmap", label:"Central topic", description:"Select the center of this map and bring it into view",
+    enabled:() => !!selectedMapTopic(), disabledReason:"Select a topic in a mind map.", scope:"camera",
+    action:() => { const root = driverTreeRoot(selectedMapTopic(),driverTreeIndex()); setSelection("node",root.id); render(); centerNode(root.id); board.focus(); } },
+  { id:"findMindMapTopic", category:"mindmap", label:"Find topic…", paletteLabel:"Find a mind map or topic",
+    description:"Browse the maps on this page or jump to a visible topic by name", scope:"camera", action:() => openMindMapNavigator() },
+  { id:"fitMindMap", category:"mindmap", label:"Fit map", description:"Zoom to this map’s visible topics without including unrelated diagrams",
+    enabled:() => !!selectedMapTopic(), disabledReason:"Select a topic in a mind map.", scope:"camera", action:() => fitBranchDiagram(selectedMapTopic()) },
+  { id:"addKpiRoot", category:"trees", label:"KPI card", paletteLabel:"Add KPI driver card",
     description:"Start a driver tree with a metric, percent change and trend", mutatesDocument:true,
     mutationKind:"model", action:({point}) => createLibraryItem("kpi", point) },
-  { id:"createKpiExample", category:"mindmap", label:"Revenue example", paletteLabel:"Insert example KPI driver tree",
+  { id:"createKpiExample", category:"trees", label:"Revenue example", paletteLabel:"Insert example KPI driver tree",
     description:"Add an editable revenue driver tree without replacing existing work", mutatesDocument:true,
     mutationKind:"model", action:({point}) => createKpiExample(point) },
-  { id:"addTreeChild", category:"mindmap", label:"Add child", description:"Add a child to this idea or KPI",
-    enabled:() => singleSelectedNode()?.type === "concept", disabledReason:"Select one idea or KPI.",
+  { id:"addTreeChild", category:"trees", label:"Add child", description:"Add a child to this concept or KPI",
+    enabled:() => !!selectedHierarchyConcept(), disabledReason:"Select a hierarchy node or KPI card.",
     scope:"selection", mutatesDocument:true, mutationKind:"model", action:() => addTreeChild() },
-  { id:"addTreeSibling", category:"mindmap", label:"Add sibling", shortcut:"Alt+Enter", description:"Add another child to the same parent",
-    enabled:() => !!treeParent(singleSelectedNode()), disabledReason:"Select a non-root tree node.",
+  { id:"addTreeSibling", category:"trees", label:"Add sibling", shortcut:"Alt+Enter", description:"Add another child to the same parent",
+    enabled:() => !!treeParent(selectedHierarchyConcept()), disabledReason:"Select a non-root tree node.",
     scope:"selection", mutatesDocument:true, mutationKind:"model", action:() => addTreeSibling() },
-  { id:"toggleTreeBranch", category:"mindmap", label:() => singleSelectedNode()?.branchCollapsed ? "Expand branch" : "Collapse branch",
-    description:"Hide or reveal this node’s descendants", enabled:() => !!treeChildren(singleSelectedNode()).length,
+  { id:"toggleTreeBranch", category:"trees", label:() => selectedHierarchyConcept()?.branchCollapsed ? "Expand branch" : "Collapse branch",
+    description:"Hide or reveal this node’s descendants", enabled:() => !!treeChildren(selectedHierarchyConcept()).length,
     disabledReason:"Select a node with children.", scope:"selection", mutatesDocument:true, action:() => toggleTreeBranch() },
-  { id:"moveTreeBranch", category:"mindmap", label:"Move branch…", description:"Choose a new parent for this node and its descendants",
-    enabled:() => !!treeParent(singleSelectedNode()), disabledReason:"Select a non-root tree node.",
+  { id:"moveTreeBranch", category:"trees", label:"Move branch…", description:"Choose a new parent for this node and its descendants",
+    enabled:() => !!treeParent(selectedHierarchyConcept()), disabledReason:"Select a non-root tree node.",
     scope:"selection", action:() => openTreeMovePicker() },
-  { id:"arrangeDriverTree", category:"mindmap", label:"Arrange tree", description:"Space this tree in its chosen direction, keeping its root in place",
-    enabled:() => { const n=singleSelectedNode(); return !!n && (!!treeParent(n) || !!treeChildren(n).length); },
+  { id:"arrangeDriverTree", category:"trees", label:"Arrange tree", description:"Space this tree in its chosen direction, keeping its root in place",
+    enabled:() => { const n=selectedHierarchyConcept(); return !!n && (!!treeParent(n) || !!treeChildren(n).length); },
     disabledReason:"Select a node in a tree with branches.", scope:"selection", mutatesDocument:true, action:() => arrangeDriverTree() },
-  { id:"editKpiCard", category:"mindmap", label:"Edit metric", description:"Edit the selected KPI card in the inspector",
+  ...[["treeIndent","Demote","indent","Make this branch a child of its previous sibling"],
+      ["treeOutdent","Promote","outdent","Move this branch up one level"]].map(([id,label,action,description]) => ({
+    id,category:"trees",label,description,scope:"selection",mutatesDocument:true,mutationKind:"model",
+    enabled:() => treeStructureActions(selectedHierarchyConcept())[action],
+    disabledReason:action === "indent" ? "Select a movable tree node with a preceding sibling." : "Select a movable tree node at least two levels below the root.",
+    action:() => editTreeStructure(selectedHierarchyConcept(),action)
+  })),
+  ...[["treeDirectionRight","Left to right","right"],["treeDirectionDown","Top to bottom","down"]].map(([id,label,dir]) => ({
+    id,category:"trees",label,description:"Lay out the selected hierarchy "+label.toLowerCase(),scope:"selection",mutatesDocument:true,
+    enabled:() => canSetTreeDirection(selectedHierarchyConcept(),dir), pressed:() => { const n=selectedHierarchyConcept(); return !!n && hasTreeTools(n) && treeDirection(n) === dir; },
+    disabledReason:"Select an editable tree that is not already in this orientation.", action:() => setTreeDirection(selectedHierarchyConcept(),dir)
+  })),
+  { id:"fitSelectedTree", category:"trees", label:"Fit tree", description:"Zoom to this tree’s visible nodes",
+    enabled:() => hasTreeTools(selectedHierarchyConcept()), disabledReason:"Select a hierarchy node or KPI card.", scope:"camera", action:() => fitBranchDiagram(selectedHierarchyConcept()) },
+  { id:"showTreeLevels", category:"trees", label:"Show levels…", description:"Show only the root, a chosen number of levels, or the entire hierarchy",
+    enabled:() => { const n=selectedHierarchyConcept(); return !!n && hasTreeTools(n) && (!!treeParent(n) || !!treeChildren(n).length) && treeDepthInfo(n)?.editable; },
+    disabledReason:"Select a tree with branches and no protected items.", scope:"selection", action:() => openTreeStudio({mode:"levels",node:selectedHierarchyConcept()}) },
+  { id:"editKpiCard", category:"trees", label:"Edit metric", description:"Edit the selected KPI card in the inspector",
     enabled:() => !!singleSelectedNode()?.kpi, disabledReason:"Select a KPI card.", action:() => editKpiCard() },
 
   { id:"openShapeLibrary", category:"insert", label:"Add shape", paletteLabel:"Add shape…", shortcut:"A",
@@ -265,7 +335,9 @@ const COMMAND_ICON_GLYPHS = Object.freeze({
   cut:"✂", copy:"⧉", paste:"▣", duplicate:"⧉", delete:"⌫",
   commandPalette:"⌘", shortcuts:"?", addChild:"↳",
   addMindMapRoot:"◇", addKpiRoot:"▧", createKpiExample:"⑂", addTreeChild:"↳", addTreeSibling:"⑂",
-  newTreeOutline:"⑂", manageTreeOutline:"☷",
+  newTreeOutline:"⑂", manageTreeOutline:"☷", treeIndent:"⇥", treeOutdent:"⇤", treeDirectionRight:"→", treeDirectionDown:"↓", fitSelectedTree:"⛶", showTreeLevels:"≡",
+  convertToMindMap:"⇆", addMindMapChild:"↳", addMindMapSibling:"⑂", captureMindMapIdeas:"☷", flipMindMapBranch:"⇄", balanceMindMap:"↔",
+  toggleMindMapBranch:"↕", moveMindMapBranch:"↪", focusMindMap:"◎", fitMindMap:"⛶", findMindMapTopic:"⌕",
   toggleTreeBranch:"⇄", arrangeDriverTree:"⑂", moveTreeBranch:"↪", editKpiCard:"✎",
   openShapeLibrary:"＋",
   addConcept:"◆", addText:"T", addStatus:"◐", addNote:"▤", addTable:"▦",

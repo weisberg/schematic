@@ -976,7 +976,7 @@ function pagesDuplicateSelectionIndependent(){
 function pagesPastePayload(payload,mode="reuse",opts={}){
   if(!payload||!Array.isArray(payload.nodes)||!payload.nodes.length)return false;
   if(opts.history!==false)pushHistory();
-  const result=pastePayload(payload,Number.isFinite(opts.offset)?opts.offset:36,false);
+  const result=pastePayload(payload,Number.isFinite(opts.offset)?opts.offset:36,false,opts.point);
   const semanticMap=new Map();
   for(const node of result.nodes){
     const oldSemanticId=node.semanticId||pagesSemanticId(node.id);

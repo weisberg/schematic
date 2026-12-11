@@ -14,9 +14,9 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1.53.0">
-<link rel="stylesheet" href="shape-picker.css?v=1.53.0">
-<link rel="stylesheet" href="tree-studio.css?v=1.53.0">
+<link rel="stylesheet" href="styles.css?v=1.54.0">
+<link rel="stylesheet" href="shape-picker.css?v=1.54.0">
+<link rel="stylesheet" href="tree-studio.css?v=1.54.0">
 </head>
 <body>
 <noscript>
@@ -52,8 +52,10 @@
               aria-selected="false" tabindex="-1">Home</button>
       <button id="ribbonTabInsert" role="tab" data-ribbon-tab="insert" aria-controls="ribbonPanelInsert"
               aria-selected="true" tabindex="0">Insert</button>
-      <button id="ribbonTabMindMap" role="tab" data-ribbon-tab="mindmap" aria-controls="ribbonPanelMindMap"
+      <button id="ribbonTabTrees" role="tab" data-ribbon-tab="trees" aria-controls="ribbonPanelTrees"
               aria-selected="false" tabindex="-1">Trees</button>
+      <button id="ribbonTabMindMap" role="tab" data-ribbon-tab="mindmap" aria-controls="ribbonPanelMindMap"
+              aria-selected="false" tabindex="-1">Mind Maps</button>
       <button id="btnArrangeMenu" role="tab" data-ribbon-tab="arrange" aria-controls="arrangeMenu"
               aria-selected="false" tabindex="-1">Arrange</button>
       <button id="ribbonTabLayout" role="tab" data-ribbon-tab="layout" aria-controls="ribbonPanelLayout"
@@ -151,8 +153,8 @@
         </div>
       </section>
 
-      <section class="ribbon-panel" id="ribbonPanelMindMap" role="tabpanel" data-ribbon-panel="mindmap"
-               aria-labelledby="ribbonTabMindMap" hidden>
+      <section class="ribbon-panel" id="ribbonPanelTrees" role="tabpanel" data-ribbon-panel="trees"
+               aria-labelledby="ribbonTabTrees" hidden>
         <div class="ribbon-group" aria-label="Tree builder">
           <span class="ribbon-group-label">Tree builder</span>
           <div class="ribbon-command-grid">
@@ -160,28 +162,69 @@
             <button data-command="manageTreeOutline" aria-haspopup="dialog"><span data-command-label>Edit tree…</span></button>
           </div>
         </div>
-        <div class="ribbon-group" aria-label="Quick start">
-          <span class="ribbon-group-label">Quick start</span>
-          <div class="ribbon-command-grid">
-            <button data-command="addMindMapRoot"><span data-command-label>Central idea</span></button>
-            <button data-command="addKpiRoot" data-shape-preview="kpi"><span data-command-label>KPI card</span></button>
-            <button data-command="createKpiExample"><span data-command-label>Revenue example</span></button>
-          </div>
-        </div>
-        <div class="ribbon-group" aria-label="Grow a branch">
-          <span class="ribbon-group-label">Grow a branch</span>
+        <div class="ribbon-group" aria-label="Structure">
+          <span class="ribbon-group-label">Structure</span>
           <div class="ribbon-command-grid">
             <button data-command="addTreeChild"><span data-command-label>Add child</span></button>
             <button data-command="addTreeSibling"><span data-command-label>Add sibling</span></button>
+            <button data-command="treeOutdent"><span data-command-label>Promote</span></button>
+            <button data-command="treeIndent"><span data-command-label>Demote</span></button>
             <button data-command="moveTreeBranch"><span data-command-label>Move branch…</span></button>
+            <button data-command="toggleTreeBranch"><span data-command-label>Collapse branch</span></button>
           </div>
         </div>
-        <div class="ribbon-group" aria-label="Explore">
-          <span class="ribbon-group-label">Explore</span>
+        <div class="ribbon-group" aria-label="Tree layout">
+          <span class="ribbon-group-label">Tree layout</span>
           <div class="ribbon-command-grid">
-            <button data-command="toggleTreeBranch"><span data-command-label>Collapse branch</span></button>
+            <button data-command="treeDirectionRight"><span data-command-label>Left to right</span></button>
+            <button data-command="treeDirectionDown"><span data-command-label>Top to bottom</span></button>
             <button data-command="arrangeDriverTree"><span data-command-label>Arrange tree</span></button>
+            <button data-command="fitSelectedTree"><span data-command-label>Fit tree</span></button>
+            <button data-command="showTreeLevels" aria-haspopup="dialog"><span data-command-label>Show levels…</span></button>
+          </div>
+        </div>
+        <div class="ribbon-group" aria-label="KPI driver trees">
+          <span class="ribbon-group-label">KPI driver trees</span>
+          <div class="ribbon-command-grid">
+            <button data-command="addKpiRoot" data-shape-preview="kpi"><span data-command-label>KPI card</span></button>
             <button data-command="editKpiCard"><span data-command-label>Edit metric</span></button>
+            <button data-command="createKpiExample"><span data-command-label>Revenue example</span></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="ribbon-panel" id="ribbonPanelMindMap" role="tabpanel" data-ribbon-panel="mindmap"
+               aria-labelledby="ribbonTabMindMap" hidden>
+        <div class="ribbon-group" aria-label="Mind maps">
+          <span class="ribbon-group-label">Mind maps</span>
+          <div class="ribbon-command-grid">
+            <button class="primary" data-command="addMindMapRoot"><span data-command-label>New mind map</span></button>
+            <button data-command="findMindMapTopic" aria-haspopup="dialog"><span data-command-label>Find topic…</span></button>
+            <button data-command="convertToMindMap"><span data-command-label>Use as mind map</span></button>
+          </div>
+        </div>
+        <div class="ribbon-group" aria-label="Capture ideas">
+          <span class="ribbon-group-label">Capture ideas</span>
+          <div class="ribbon-command-grid">
+            <button data-command="addMindMapChild"><span data-command-label>Add subtopic</span></button>
+            <button data-command="addMindMapSibling"><span data-command-label>Add sibling topic</span></button>
+            <button data-command="captureMindMapIdeas" aria-haspopup="dialog"><span data-command-label>Quick capture…</span></button>
+          </div>
+        </div>
+        <div class="ribbon-group" aria-label="Organize branches">
+          <span class="ribbon-group-label">Organize branches</span>
+          <div class="ribbon-command-grid">
+            <button data-command="flipMindMapBranch"><span data-command-label>Switch side</span></button>
+            <button data-command="moveMindMapBranch"><span data-command-label>Move topic…</span></button>
+            <button data-command="balanceMindMap"><span data-command-label>Balance map</span></button>
+            <button data-command="toggleMindMapBranch"><span data-command-label>Fold topics</span></button>
+          </div>
+        </div>
+        <div class="ribbon-group" aria-label="Navigate map">
+          <span class="ribbon-group-label">Navigate map</span>
+          <div class="ribbon-command-grid">
+            <button data-command="focusMindMap"><span data-command-label>Central topic</span></button>
+            <button data-command="fitMindMap"><span data-command-label>Fit map</span></button>
           </div>
         </div>
       </section>
@@ -684,36 +727,39 @@
   </div>
 </div>
 
-<script src="js/core.js?v=1.53.0"></script>
-<script src="js/icon-catalog.js?v=1.53.0"></script>
-<script src="js/geometry.js?v=1.53.0"></script>
-<script src="js/render.js?v=1.53.0"></script>
-<script src="js/routing.js?v=1.53.0"></script>
-<script src="js/model.js?v=1.53.0"></script>
-<script src="js/kpi-card.js?v=1.53.0"></script>
-<script src="js/driver-tree.js?v=1.53.0"></script>
-<script src="js/tree-outline.js?v=1.53.0"></script>
-<script src="js/tree-operations.js?v=1.53.0"></script>
-<script src="js/shape-catalog.js?v=1.53.0"></script>
-<script src="js/interactions.js?v=1.53.0"></script>
-<script src="js/inspector.js?v=1.53.0"></script>
-<script src="js/io.js?v=1.53.0"></script>
-<script src="js/search.js?v=1.53.0"></script>
-<script src="js/organization.js?v=1.53.0"></script>
-<script src="js/metadata.js?v=1.53.0"></script>
-<script src="js/style-system.js?v=1.53.0"></script>
-<script src="js/pages.js?v=1.53.0"></script>
-<script src="js/conditional-formatting.js?v=1.53.0"></script>
-<script src="js/editing.js?v=1.53.0"></script>
-<script src="js/history.js?v=1.53.0"></script>
-<script src="js/shape-picker.js?v=1.53.0"></script>
-<script src="js/shape-placement.js?v=1.53.0"></script>
-<script src="js/tree-studio.js?v=1.53.0"></script>
-<script src="js/commands.js?v=1.53.0"></script>
-<script src="js/context-menu.js?v=1.53.0"></script>
-<script src="js/starter-document.js?v=1.53.0"></script>
-<script src="js/debug-api.js?v=1.53.0"></script>
-<script src="js/runtime.js?v=1.53.0"></script>
-<script src="js/bootstrap.js?v=1.53.0"></script>
+<script src="js/core.js?v=1.54.0"></script>
+<script src="js/icon-catalog.js?v=1.54.0"></script>
+<script src="js/geometry.js?v=1.54.0"></script>
+<script src="js/render.js?v=1.54.0"></script>
+<script src="js/routing.js?v=1.54.0"></script>
+<script src="js/model.js?v=1.54.0"></script>
+<script src="js/kpi-card.js?v=1.54.0"></script>
+<script src="js/driver-tree.js?v=1.54.0"></script>
+<script src="js/mind-map.js?v=1.54.0"></script>
+<script src="js/tree-outline.js?v=1.54.0"></script>
+<script src="js/tree-operations.js?v=1.54.0"></script>
+<script src="js/shape-catalog.js?v=1.54.0"></script>
+<script src="js/interactions.js?v=1.54.0"></script>
+<script src="js/inspector.js?v=1.54.0"></script>
+<script src="js/io.js?v=1.54.0"></script>
+<script src="js/search.js?v=1.54.0"></script>
+<script src="js/organization.js?v=1.54.0"></script>
+<script src="js/metadata.js?v=1.54.0"></script>
+<script src="js/style-system.js?v=1.54.0"></script>
+<script src="js/pages.js?v=1.54.0"></script>
+<script src="js/conditional-formatting.js?v=1.54.0"></script>
+<script src="js/editing.js?v=1.54.0"></script>
+<script src="js/history.js?v=1.54.0"></script>
+<script src="js/shape-picker.js?v=1.54.0"></script>
+<script src="js/shape-placement.js?v=1.54.0"></script>
+<script src="js/tree-studio.js?v=1.54.0"></script>
+<script src="js/mind-map-capture.js?v=1.54.0"></script>
+<script src="js/mind-map-navigator.js?v=1.54.0"></script>
+<script src="js/commands.js?v=1.54.0"></script>
+<script src="js/context-menu.js?v=1.54.0"></script>
+<script src="js/starter-document.js?v=1.54.0"></script>
+<script src="js/debug-api.js?v=1.54.0"></script>
+<script src="js/runtime.js?v=1.54.0"></script>
+<script src="js/bootstrap.js?v=1.54.0"></script>
 </body>
 </html>
