@@ -1790,7 +1790,7 @@ function buildRoutingEdgeContext(parent,edge){
           pushHistory();if(value==="auto")delete edge.bridgeMode;else edge.bridgeMode=value;render();
         },{pressed:(edge.bridgeMode||"auto")===value,action:`bridge-${value}`});
     });
-    ctxSubmenu(panel,"edge:smart-routing:edit","Semantic editing",sub=>{
+    if(!targets.some(item=>item.treeBranch))ctxSubmenu(panel,"edge:smart-routing:edit","Semantic editing",sub=>{
       ctxItem(sub,"Reverse direction",()=>routingReverseDirection(edge),{action:"edge-reverse"});
       ctxItem(sub,"Swap endpoints",()=>routingSwapEndpoints(edge),{action:"edge-swap"});
       ctxItem(sub,"Insert node…",()=>routingInsertNode(edge),{action:"edge-insert-node"});

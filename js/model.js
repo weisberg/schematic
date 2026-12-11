@@ -228,7 +228,36 @@ function remapPayload(payload, offset = 36){
   }).filter(e => e.from && e.to);
   return { nodes, edges, nodeIds:nodes.map(n => n.id), edgeIds:edges.map(e => e.id) };
 }
-function pastePayload(payload, offset = 36, mutate = true){
+// Paste here translates the whole copy as a unit, including absolute route
+// coordinates. Keep shared junctions connected only within this new copy.
+function positionPastedSelection(result, point){
+  const bounds = documentBounds(result.nodes);
+  const dx = point.x - bounds.cx, dy = point.y - bounds.cy;
+  const junctions = new Map(), bundles = new Map();
+  for (const n of result.nodes){
+    n.x += dx; n.y += dy;
+  }
+  for (const e of result.edges){
+    if (Number.isFinite(e.orthoX)) e.orthoX += dx;
+    if (Number.isFinite(e.orthoY)) e.orthoY += dy;
+    for (const points of [e.routePoints,e.routeWaypoints,e.routeJunctions]){
+      for (const p of points || []){
+        p.x += dx; p.y += dy;
+      }
+    }
+    for (const j of e.routeJunctions || []){
+      if (!junctions.has(j.id)) junctions.set(j.id,routingId(j.kind === "bus" ? "bus" : "junction"));
+      j.id = junctions.get(j.id);
+    }
+    if (e.bundleId){
+      if (!bundles.has(e.bundleId)) bundles.set(e.bundleId,routingId("bundle"));
+      e.bundleId = bundles.get(e.bundleId);
+    }
+    delete e.routeChecksum;
+    delete e.routeDiagnostic;
+  }
+}
+function pastePayload(payload, offset = 36, mutate = true, point = null){
   if (mutate) pushHistory();
   if (typeof styleImportClipboardDependencies === "function"){
     let resolve="fork";
@@ -240,7 +269,8 @@ function pastePayload(payload, offset = 36, mutate = true){
     }
     styleImportClipboardDependencies(payload,{resolve});
   }
-  const remapped = remapPayload(payload, offset);
+  const place = Number.isFinite(point?.x) && Number.isFinite(point?.y);
+  const remapped = remapPayload(payload, place ? 0 : offset);
   state.nodes.push(...remapped.nodes);
   state.edges.push(...remapped.edges);
   /* duplicated/pasted tables must not collide with existing names (issue #46) */
@@ -248,6 +278,7 @@ function pastePayload(payload, offset = 36, mutate = true){
     if (n.type === "table") n.title = uniqueTableTitle(n.title, n);
     if (n.type === "status") normalizeNodeStatus(n);
   }
+  if (place && remapped.nodes.length) positionPastedSelection(remapped,point);
   return remapped;
 }
 /* table names are unique by their SQL identifier (issue #46) */
@@ -278,13 +309,13 @@ function copySelection(cut = false){
   }
   return true;
 }
-function pasteSelection(){
+function pasteSelection(point = null){
   if (!clipboardData || !clipboardData.nodes || !clipboardData.nodes.length) return false;
   if (typeof pagesPastePayload === "function"){
-    pagesPastePayload(clipboardData,"independent");
+    pagesPastePayload(clipboardData,"independent",{point});
     return true;
   }
-  const result = pastePayload(clipboardData, 36, true);
+  const result = pastePayload(clipboardData, 36, true, point);
   setSelection("node", result.nodeIds);
   render();
   return true;
@@ -466,7 +497,7 @@ function conceptTreeScope(rootId){
 function layoutMindMapTree(){
   const root = conceptTreeRoot();
   if (!root) return false;
-  if (root.kpi || treeParent(root) || treeChildren(root).length) return arrangeDriverTree(root);
+  if (hasTreeTools(root)) return arrangeDriverTree(root);
   const scope = conceptTreeScope(root.id);
   if (!scope.ids.length) return false;
   if (typeof organizationObjectLocked === "function" &&
@@ -628,12 +659,16 @@ function addRelatedTable(parentId){
 }
 /* z-order: nodes render in array order, so reordering controls overlap */
 function reorderNode(id, toFront){
-  const i = state.nodes.findIndex(n => n.id === id);
-  if (i < 0) return;
-  if (typeof organizationCanMutateObject === "function" && !organizationCanMutateObject(state.nodes[i])) return;
+  const node = nodeById(id);
+  if (node) reorderNodes([node], toFront);
+}
+function reorderNodes(targets, toFront){
+  if (!targets.length || targets.some(node => !organizationCanMutateObject(node))) return;
+  const selected = new Set(targets);
+  const moving = [], rest = [];
+  for (const node of state.nodes) (selected.has(node) ? moving : rest).push(node);
   pushHistory();
-  const [n] = state.nodes.splice(i, 1);
-  if (toFront) state.nodes.push(n); else state.nodes.unshift(n);
+  state.nodes = toFront ? rest.concat(moving) : moving.concat(rest);
   render();
 }
 function addChildConcept(){

@@ -24,21 +24,11 @@ function clearLongPress(){
 function startLongPress(ev){
   clearLongPress();
   const start = { x:ev.clientX, y:ev.clientY };
-  const nodeEl = ev.target.closest("[data-node]");
-  const edgeEl = ev.target.closest("[data-edge]");
-  const worldPoint = clientToWorld(ev.clientX, ev.clientY);
+  const target = ev.target;
   longPress = { start, timer:setTimeout(() => {
     longPress = null;
     drag = null;
-    if (nodeEl){
-      const n = nodeById(nodeEl.getAttribute("data-node"));
-      if (n){ setSelection("node", n.id); render(); nodeMenu(n, start.x, start.y); }
-    } else if (edgeEl){
-      const e = edgeById(edgeEl.getAttribute("data-edge"));
-      if (e){ setSelection("edge", e.id); render(); edgeMenu(e, start.x, start.y); }
-    } else {
-      canvasMenu(worldPoint, start.x, start.y);
-    }
+    openBoardContext(target,start.x,start.y);
   }, 500) };
 }
 
@@ -475,8 +465,10 @@ function beginAltDuplicateDrag(activeDrag){
 
 function activateDriverControl(control){
   const node = nodeById(control.dataset.driverNode);
-  const command = {add:"addTreeChild", toggle:"toggleTreeBranch", edit:"editKpiCard"}[control.dataset.driverAction];
-  if (!isKpiCard(node) || !command || !organizationCanMutateObject(node)) return;
+  const action = control.dataset.driverAction;
+  const command = action === "toggle" && hasTreeTools(node) ? (isMindMapNode(node) ? "toggleMindMapBranch" : "toggleTreeBranch")
+    : isKpiCard(node) ? {add:"addTreeChild", edit:"editKpiCard"}[action] : null;
+  if (!command || !organizationCanMutateObject(node)) return;
   closeInlineEditor(true);
   if (singleSelectedNode()?.id !== node.id){ setSelection("node",node.id); render(); }
   executeCommand(command, {source:"canvas"});
@@ -492,7 +484,7 @@ board.addEventListener("keydown", ev => {
   const {driverNode,driverAction} = control.dataset;
   activateDriverControl(control);
   if (driverAction === "toggle")
-    board.querySelector(`[data-driver-node="${CSS.escape(driverNode)}"][data-driver-action="toggle"]`)?.focus();
+    (board.querySelector(`[data-driver-node="${CSS.escape(driverNode)}"][data-driver-action="toggle"]`) || board).focus();
 });
 board.addEventListener("pointerdown", ev => {
   if (ev.button === 2) return;
@@ -1224,18 +1216,40 @@ function nudgeSelection(key, step){
   }
   render();
 }
+function handleMindMapCanvasKey(ev){
+  if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey ||
+      !["Tab","Enter","F2"].includes(ev.key)) return false;
+  const topic = singleSelectedNode();
+  if (!isMindMapNode(topic) || document.querySelector("dialog[open],.modal.open")) return false;
+  // Canvas-only defaults should not shadow a shortcut the user explicitly
+  // assigned in preferences. Tab normally belongs to generic linked-child.
+  const bound = editingMatchShortcut(ev,false);
+  ev.preventDefault();
+  if (ev.repeat) return true;
+  if (bound && Object.hasOwn(editingShortcutOverrides,bound)){
+    runShortcut(bound,ev);
+    return true;
+  }
+  if (ev.key === "F2") startInlineEditor("node",topic.id);
+  else {
+    const sibling = ev.key === "Enter" && treeParent(topic);
+    executeCommand(sibling ? "addMindMapSibling" : "addMindMapChild",{source:"shortcut",event:ev});
+  }
+  return true;
+}
 window.addEventListener("keydown", ev => {
   // Controls such as search handle their own keyboard interaction before the
   // event reaches the canvas shortcut layer. Respect that decision even when
   // the control moves focus synchronously (for example, Escape closes search
   // and returns focus to the board).
-  if (ev.defaultPrevented) return;
+  if (ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
   const keyTarget = ev.target && ev.target.nodeType === 1 ? ev.target : document.activeElement;
   const tag = keyTarget && keyTarget.tagName;
-  const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || keyTarget?.isContentEditable;
   // Clicking a node leaves focus on the body; keyboard navigation can also
   // focus the board directly. Elsewhere Tab and Space belong to the control.
   const canvasKeys = keyTarget === board || keyTarget === document.body;
+  if (!typing && canvasKeys && handleMindMapCanvasKey(ev)) return;
   if (!canvasKeys && (ev.key === "Tab" || ev.key === " ")) return;
   if (!typing && ev.key === " "){
     ev.preventDefault();          // keep the page from scrolling while space-panning
@@ -1452,6 +1466,11 @@ function startInlineEditor(kind, id, rowId){
   if (multiline) input.setAttribute("aria-label", "Edit node text; Shift+Enter inserts a new line");
   input.addEventListener("pointerdown", ev => ev.stopPropagation());
   input.addEventListener("keydown", ev => {
+    if (ev.isComposing || ev.keyCode === 229) return;
+    if (ev.repeat && !ev.shiftKey && (ev.key === "Tab" || ev.key === "Enter") &&
+        kind === "node" && isMindMapNode(target)){
+      ev.preventDefault(); return;
+    }
     if (ev.key === "Enter" && ev.shiftKey && multiline){
       ev.preventDefault();
       insertTextLineBreak(input);
@@ -1465,6 +1484,14 @@ function startInlineEditor(kind, id, rowId){
   inlineEditor = { kind, id, rowId, input, original, closing:false };
   input.focus();
   input.select();
+}
+// A topic's new dimensions can affect both columns of its map. Layout is part
+// of the title transaction, never a second undo step or a rebalance of sides.
+function reflowEditedMindMapTopic(node){
+  if (!isMindMapNode(node)) return;
+  const index = driverTreeIndex();
+  if (canAddMindMapTopics(node,index))
+    applyDriverTreePlacement(driverTreePlacement(driverTreeRoot(node,index),index));
 }
 function closeInlineEditor(commit){
   if (!inlineEditor || inlineEditor.closing) return;
@@ -1494,6 +1521,7 @@ function closeInlineEditor(commit){
         target.title = value;
         if (typeof styleMarkComponentOverride === "function")
           styleMarkComponentOverride(target,"title",true);
+        reflowEditedMindMapTopic(target);
       }
       else {
         target.label = value;

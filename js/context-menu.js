@@ -5,25 +5,99 @@ const ctxMenu = document.createElement("div");
 ctxMenu.id = "ctxMenu";
 ctxMenu.setAttribute("role", "menu");
 document.body.appendChild(ctxMenu);
-let ctxAnchor = {x:0, y:0};
-const ctxDisclosureState = new Map();
+let ctxAnchor, ctxHover;
 
-function hideCtx(){ ctxMenu.style.display = "none"; ctxMenu.innerHTML = ""; }
+function hideCtx(){
+  clearTimeout(ctxHover);
+  ctxMenu.style.display = "none";
+  ctxMenu.replaceChildren();
+  ctxAnchor = null;
+}
+function ctxCurrentPanel(){
+  return ctxMenu.querySelector(".ctx-current") || ctxMenu;
+}
+// Only two surfaces are ever needed: the fixed root and one adjacent detail
+// pane. Deeper paths reuse that pane. On a phone the whole menu drills down.
 function fitCtxMenu(){
-  requestAnimationFrame(() => {
-    const r = ctxMenu.getBoundingClientRect();
-    ctxMenu.style.left = (ctxAnchor.x + r.width > window.innerWidth ? Math.max(4, ctxAnchor.x - r.width) : ctxAnchor.x) + "px";
-    ctxMenu.style.top = (ctxAnchor.y + r.height > window.innerHeight ? Math.max(4, ctxAnchor.y - r.height) : ctxAnchor.y) + "px";
-  });
+  if (!ctxAnchor) return;
+  const gap = 6, width = ctxMenu.offsetWidth, viewport = window.innerWidth;
+  const clamp = (v,max) => Math.max(gap,Math.min(v,max-gap));
+  const left = clamp(ctxAnchor.x + width + gap <= viewport ? ctxAnchor.x : ctxAnchor.x-width,viewport-width);
+  const top = clamp(ctxAnchor.y,window.innerHeight-ctxMenu.offsetHeight);
+  ctxMenu.style.left = left+"px";
+  ctxMenu.style.top = top+"px";
+  const right = left + width;
+  const paneWidth = Math.min(302,viewport-2*gap);
+  const opensLeft = right+paneWidth+gap > viewport && left >= paneWidth+gap;
+  const stacked = !opensLeft && right+paneWidth+gap > viewport;
+  ctxMenu.classList.toggle("ctx-stacked",stacked);
+  const panel = ctxCurrentPanel();
+  if (panel === ctxMenu) return;
+  panel.style.width = (stacked ? width : paneWidth)+"px";
+  const trigger = ctxMenu.querySelector(":scope > details[open] > summary");
+  const baseY = stacked ? top : (trigger?.getBoundingClientRect().top ?? top)-5;
+  panel.style.left = (stacked ? left : opensLeft ? left-paneWidth : right)+"px";
+  panel.style.top = clamp(baseY,window.innerHeight-panel.offsetHeight)+"px";
+}
+function ctxPanelItems(panel){
+  return [...panel.querySelectorAll("button:enabled,summary,select:enabled,input:enabled,textarea:enabled")].filter(item =>
+    !item.closest("[hidden]") && item.closest(".ctxgroupbody,.ctxsubmenubody,#ctxMenu") === panel);
+}
+function ctxSyncPanel(){
+  let panel = ctxMenu;
+  for (const old of ctxMenu.querySelectorAll(".ctx-current")) old.classList.remove("ctx-current");
+  while (true){
+    const details = panel.querySelector(":scope > details[open]");
+    if (!details) break;
+    panel = details.lastElementChild;
+  }
+  if (panel !== ctxMenu) panel.classList.add("ctx-current");
+  fitCtxMenu();
+  return panel;
+}
+function ctxEnter(details, focus = true){
+  clearTimeout(ctxHover);
+  const parent = details.parentElement;
+  for (const sibling of parent.querySelectorAll(":scope > details[open]")){
+    if (sibling !== details) ctxCloseBranch(sibling);
+  }
+  // Re-entering an open top-level action returns to its own choices.
+  for (const nested of details.lastElementChild.querySelectorAll(":scope > details[open]"))
+    ctxCloseBranch(nested);
+  details.open = true;
+  details.firstElementChild.setAttribute("aria-expanded","true");
+  const panel = ctxSyncPanel();
+  if (focus){
+    const first = ctxPanelItems(panel).find(item => !item.classList.contains("ctx-back"));
+    (first || panel.firstElementChild).focus({preventScroll:true});
+  }
+}
+function ctxCloseBranch(details){
+  for (const branch of [details,...details.querySelectorAll("details[open]")]){
+    branch.open = false;
+    branch.firstElementChild.setAttribute("aria-expanded","false");
+  }
+}
+function ctxBack(){
+  clearTimeout(ctxHover);
+  const panel = ctxCurrentPanel();
+  if (panel === ctxMenu){
+    hideCtx(); board.focus({preventScroll:true}); return;
+  }
+  const owner = panel.parentElement;
+  ctxCloseBranch(owner);
+  ctxSyncPanel();
+  owner.firstElementChild.focus({preventScroll:true});
 }
 function showCtx(x, y, build){
-  ctxMenu.innerHTML = "";
+  hideCtx();
   build(ctxMenu);
   ctxAnchor = {x, y};
   ctxMenu.style.display = "block";
-  ctxMenu.style.left = x + "px";
-  ctxMenu.style.top  = y + "px";
+  ctxMenu.scrollTop = 0;
   fitCtxMenu();
+  const primary = ctxMenu.querySelector(":scope > .ctxitem:not(:disabled)") || ctxPanelItems(ctxMenu)[0];
+  primary?.focus({preventScroll:true});
 }
 function contextIcon(kind){
   const svg = document.createElementNS(SVGNS, "svg");
@@ -46,16 +120,56 @@ function contextIcon(kind){
   svg.appendChild(shape);
   return svg;
 }
-function ctxHeader(parent, kind, title){
+const CTX_GLYPHS = {
+  add:"M4 12h16M12 4v16",
+  group:"M3 3h12v12H3zM9 9h12v12H9z",
+  table:"M3 4h18v16H3zM3 9h18M3 14h18M10 9v11",
+  todo:"M3 6l2 2 3-4m-5 9 2 2 3-4m3-5h10m-10 7h10M3 20h18",
+  status:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6",
+  copy:"M8 8h11v12H8zM5 16H3V3h11v2",
+  cut:"M9 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0M8.5 8.5 20 20M8.5 15.5 20 4",
+  duplicate:"M8 8h13v13H8zM5 16H3V3h12v2M11 14.5h7m-3.5-3.5v7",
+  delete:"M3 6h18m-12 0V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7",
+  edit:"m4 16 12-12 4 4L8 20l-5 1zM14 6l4 4",
+  swap:"M3 7h18l-4-4m4 14H3l4 4",
+  link:"M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
+  tree:"M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
+  map:"M10 10h4v4h-4zM3 3h5v4H3zM16 3h5v4h-5zM3 17h5v4H3zM16 17h5v4h-5zM8 7l2 3m4 0 2-3M8 17l2-3m4 0 2 3",
+  create:"M4 4h7v7H4zM4 14h7v7H4zM14 4h7v7h-7zM14 17.5h7M17.5 14v7",
+  fit:"M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M8 9h8v6H8z",
+  paste:"M8 5H5v16h14V5h-3M9 3h6v5H9zM9 12h6m-6 4h6",
+  appearance:"M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 2-2c0-2-2-2-2-4s2-2 4-2h1a3 3 0 0 0 3-3c0-4-4-7-9-7ZM7 11h.5M10 7h.5M15 7h.5M7 15h.5",
+  arrange:"M4 3v18M8 5h12v5H8zM8 14h8v5H8z",
+  organization:"m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
+  discover:"M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0Zm-2 4 7 7",
+  more:"M5 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2Zm7 0a1 1 0 1 1 0 2 1 1 0 1 1 0-2Zm7 0a1 1 0 1 1 0 2 1 1 0 1 1 0-2Z",
+  routing:"M3 4h5v5H3zM16 15h5v5h-5zM8 6.5h4v11h4",
+  line:"M3 5h18M3 12h7m4 0h7M3 19h2m6 0h2m6 0h2",
+  label:"M4 8V4h16v4m-8-4v16m-4 0h8",
+  layout:"M3 4h18v16H3zM3 10h18M10 10v10",
+  selection:"M3 7V3h4m4 0h3m4 0h3v4M3 11v3m0 3v4h4m4-10 9 4-4 1-1 4z",
+  view:"M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"
+};
+function ctxGlyph(name){
+  const d = CTX_GLYPHS[name];
+  if (!d) return null;
+  const icon = el("svg",{viewBox:"0 0 24 24",class:"ctx-glyph","aria-hidden":"true",focusable:"false",
+    fill:"none",stroke:"currentColor","stroke-width":1.7,"stroke-linecap":"round","stroke-linejoin":"round"});
+  el("path",{d},icon);
+  return icon;
+}
+function ctxHeader(parent, kind, title, subtitle){
+  parent.dataset.context = kind;
   parent.setAttribute("aria-label", `${kind === "edge" ? "Edge" : kind === "canvas" ? "Canvas" : "Node"} actions: ${title}`);
   const header = document.createElement("div");
   header.className = "ctxhead";
-  header.appendChild(contextIcon(kind));
+  header.appendChild(kind === "canvas" ? ctxGlyph("layout") : contextIcon(kind));
   const copy = document.createElement("div");
   const type = document.createElement("small");
-  type.textContent = kind === "edge" ? "Edge" : kind === "canvas" ? "Canvas" : "Node";
+  type.textContent = subtitle || (kind === "edge" ? "Link" : kind === "canvas" ? "Canvas" : "Node");
   const name = document.createElement("strong");
   name.textContent = title;
+  name.title = title;
   copy.append(type, name);
   header.appendChild(copy);
   parent.appendChild(header);
@@ -64,42 +178,55 @@ function ctxDisclosure(parent, key, label, build, opts = {}, className = "ctxgro
   const details = document.createElement("details");
   details.className = className;
   details.setAttribute(className === "ctxsubmenu" ? "data-ctx-submenu" : "data-ctx-group", key);
-  const stored = ctxDisclosureState.get(key);
-  details.open = stored == null ? !!opts.open : stored;
   const summary = document.createElement("summary");
-  summary.setAttribute("role", "menuitem");
-  summary.setAttribute("aria-haspopup", "true");
-  summary.setAttribute("aria-expanded", String(details.open));
+  summary.setAttribute("role","menuitem");
+  summary.setAttribute("aria-haspopup","menu");
+  summary.setAttribute("aria-expanded","false");
   const text = document.createElement("span");
   text.textContent = label;
-  summary.append(text, disclosureChevron());
+  const icon = ctxGlyph(opts.icon || key.split(":").at(-1));
+  if (icon) summary.append(icon);
+  summary.append(text,disclosureChevron());
   const body = document.createElement("div");
   body.className = className === "ctxsubmenu" ? "ctxsubmenubody" : "ctxgroupbody";
-  body.setAttribute("role", "group");
+  body.setAttribute("role","menu");
+  body.setAttribute("aria-label",label);
+  const back = document.createElement("button");
+  back.className = "ctx-back";
+  back.setAttribute("role","menuitem");
+  back.setAttribute("aria-label","Back from "+label);
+  back.append(disclosureChevron(),label);
+  back.addEventListener("click",ctxBack);
+  body.append(back);
   build(body);
-  details.append(summary, body);
-  details.addEventListener("toggle", () => {
-    summary.setAttribute("aria-expanded", String(details.open));
-    if (details.open){
-      for (const sibling of parent.children){
-        if (sibling === details || !sibling.classList || !sibling.classList.contains(className) || !sibling.open) continue;
-        sibling.open = false;
-        const siblingKey = sibling.getAttribute(className === "ctxsubmenu" ? "data-ctx-submenu" : "data-ctx-group");
-        if (siblingKey) ctxDisclosureState.set(siblingKey, false);
-      }
-    }
-    ctxDisclosureState.set(key, details.open);
-    fitCtxMenu();
+  details.append(summary,body);
+  summary.addEventListener("click",event => {
+    event.preventDefault();
+    ctxEnter(details);
   });
-  parent.appendChild(details);
-  if (details.open){
-    for (const sibling of parent.children){
-      if (sibling === details || !sibling.classList || !sibling.classList.contains(className) || !sibling.open) continue;
-      sibling.open = false;
-      const siblingKey = sibling.getAttribute(className === "ctxsubmenu" ? "data-ctx-submenu" : "data-ctx-group");
-      if (siblingKey) ctxDisclosureState.set(siblingKey, false);
+  // Native toggles also occur through accessibility APIs and programmatic
+  // activation. Synchronize those without reopening an abandoned menu.
+  details.addEventListener("toggle",() => {
+    if (!ctxMenu.contains(details)) return;
+    if (details.open && summary.getAttribute("aria-expanded") !== "true") ctxEnter(details,false);
+    else if (!details.open && summary.getAttribute("aria-expanded") !== "false"){
+      ctxCloseBranch(details);
+      ctxSyncPanel();
     }
+  });
+  if (parent === ctxMenu){
+    summary.addEventListener("pointerenter",event => {
+      if (event.pointerType !== "mouse" || ctxMenu.classList.contains("ctx-stacked")) return;
+      clearTimeout(ctxHover);
+      ctxHover = setTimeout(() => {
+        if (!ctxMenu.contains(details) || details.open || !summary.matches(":hover")) return;
+        if (ctxCurrentPanel() !== ctxMenu && ctxCurrentPanel().contains(document.activeElement)) summary.focus({preventScroll:true});
+        ctxEnter(details,false);
+      },190);
+    });
+    summary.addEventListener("pointerleave",() => clearTimeout(ctxHover));
   }
+  parent.appendChild(details);
   return details;
 }
 function ctxGroup(parent, key, label, build, opts = {}){
@@ -120,6 +247,8 @@ function ctxItem(parent, label, fn, opts = {}){
   }
   const s = document.createElement("span");
   s.textContent = label;
+  const icon = ctxGlyph(opts.icon || opts.action);
+  if (icon) b.appendChild(icon);
   b.appendChild(s);
   if (opts.kbd){
     const k = document.createElement("kbd");
@@ -129,6 +258,31 @@ function ctxItem(parent, label, fn, opts = {}){
   b.addEventListener("click", () => { hideCtx(); fn(); });
   parent.appendChild(b);
   return b;
+}
+function ctxCommand(parent,id,opts = {}){
+  const command = commandDefinition(id);
+  const shortcut = commandShortcut(command);
+  const kbd = shortcut ? editingDisplayShortcut(shortcut) : "";
+  const label = opts.label || commandLabel(command);
+  const quick = parent.classList.contains("ctxquick");
+  const button = ctxItem(parent,label,() => executeCommand(id,{source:"context",point:opts.point}),
+    {action:id,disabled:!commandIsEnabled(command),kbd:quick ? "" : kbd,...opts});
+  button.title = button.disabled ? commandDisabledReason(command) :
+    (opts.title || label) + (kbd ? " ("+kbd+")" : "");
+  return button;
+}
+function ctxQuick(parent){
+  const row = document.createElement("div");
+  row.className = "ctxquick";
+  row.setAttribute("role","group");
+  row.setAttribute("aria-label","Quick actions");
+  parent.append(row);
+  return row;
+}
+function ctxRemove(parent,count){
+  const label = count > 1 ? "Remove "+count : "Remove";
+  const title = "Remove "+(count > 1 ? count+" selected items" : "this item")+" from this page only";
+  ctxCommand(parent,"delete",{label,title,danger:true}).setAttribute("aria-label",title);
 }
 function ctxSep(parent){
   const d = document.createElement("div");
@@ -168,7 +322,7 @@ function ctxSizeRow(parent, n, targets = [n]){
       for (const t of targets)
         formattingSetManualValue(t,"fontSize",clampNodeTextSize(t,v));
       commit ? render() : drawOnly();
-    }));
+    }, {context:true}));
   parent.appendChild(wrap);
 }
 /* Standard concept symbols, kept compact enough to fit the right-click menu. */
@@ -182,7 +336,7 @@ function ctxShapeRow(parent, n, targets = [n]){
   row.className = "shaperow";
   for (const [shape, label] of options){
     const b = document.createElement("button");
-    b.textContent = label;
+    b.append(shapeLibraryIcon(shape === "none" ? "text" : shape),label);
     b.title = label;
     b.setAttribute("data-shape-option", shape);
     b.setAttribute("aria-pressed", String(current === shape));
@@ -301,7 +455,7 @@ function nodeKindLabel(n){
 function buildNodeSelectionDropdown(panel, primary, targets){
   menuContextHeader(panel, "node", targets.length > 1 ? primary.title : `${nodeKindLabel(primary)} · ${primary.title || "Untitled"}`, targets.length);
   if (targets.length === 1 && hasTreeTools(primary))
-    menuSubmenu(panel,"selection-tree","Tree",body => treeMenuCommands(body,primary,menuCommand));
+    menuSubmenu(panel,"selection-tree",isMindMapNode(primary) ? "Mind map" : "Tree",body => treeMenuCommands(body,primary,menuCommand));
 
   menuSubmenu(panel, "selection-content", "Content", body => {
     menuCommand(body, targets.length > 1 ? `Edit primary: ${primary.title || "Untitled"}`
@@ -583,12 +737,38 @@ function updateDropdownMenus(){
 }
 
 function treeMenuCommands(panel, node, item){
-  const ids = ["manageTreeOutline","addTreeChild","addTreeSibling","moveTreeBranch","toggleTreeBranch","arrangeDriverTree"];
+  const ids = treeSurfaceCommands(node);
   if (isKpiCard(node)) ids.push("editKpiCard");
   for (const id of ids){
     const cmd = commandDefinition(id);
     item(panel,commandLabel(cmd),() => executeCommand(id),{action:id,disabled:!commandIsEnabled(cmd)});
   }
+}
+function ctxDiscover(menu,kind,node){
+  ctxGroup(menu,kind+":discover","Find related",panel => {
+    if (node) ctxItem(panel,selectionCount("node") > 1 ? "Find references to this node" : "Find references",() => {
+      setSelection("node",node.id); render(); executeCommand("searchReferences");
+    },{action:"search-references"});
+    ctxCommand(panel,"searchConnected",{label:"Find connected objects",action:"search-connected"});
+  });
+}
+function ctxLocked(menu,kind,node,targets){
+  const hint = document.createElement("div");
+  hint.className = "ctxhint";
+  hint.textContent = targets.length > 1 ? "Selection includes locked items." :
+    node.locked ? "Locked. Unlock in Organization to edit." : "Locked by a parent or layer. Check Object Explorer.";
+  menu.append(hint);
+  if (kind === "node") buildOrganizationNodeContext(menu,node,targets);
+  else buildOrganizationEdgeContext(menu,node);
+  ctxDiscover(menu,kind,kind === "node" ? node : null);
+}
+function ctxStyleTransfer(parent,kind){
+  ctxGroup(parent,kind+":style-transfer","Style transfer",panel => {
+    ctxCommand(panel,"copyStyle",{action:"copy-style"});
+    ctxCommand(panel,"pasteStyle",{action:"paste-style"});
+    ctxCommand(panel,"formatPainter",{action:"format-painter"});
+    ctxCommand(panel,"formatPainterPersistent",{action:"format-painter-persistent"});
+  });
 }
 function nodeMenu(n, x, y){
   const targets = isSelected("node", n.id) ? selectedNodes() : [n];
@@ -596,17 +776,35 @@ function nodeMenu(n, x, y){
     for (const t of targets) fn(t);
   };
   showCtx(x, y, m => {
-    ctxHeader(m, "node", targets.length > 1 ? `${targets.length} nodes selected` : n.title || "Untitled");
-    if (targets.length === 1 && hasTreeTools(n))
-      ctxGroup(m,"node:tree","Tree",body => treeMenuCommands(body,n,ctxItem));
-    ctxGroup(m, "node:content", "Content", panel => {
-      ctxItem(panel, n.type === "text" || n.type === "status" ? "Edit text" : "Edit title",
-        () => startInlineEditor("node", n.id), {kbd:"dbl-click"});
-      if (n.type === "note")
-        ctxItem(panel, "Edit note content", () => { setSelection("node", n.id); render(); focusNoteInput(); });
-      if (!isStructuralNode(n))
-        ctxItem(panel, "Add linked concept", () => executeCommand("addChild"), {kbd:"Tab"});
-      if (n.type === "table") ctxSubmenu(panel, "node:content:table", "Table tools", sub => {
+    const single = targets.length === 1;
+    const type = isMindMapNode(n) ? "Mind-map topic" : hasTreeTools(n) && !isKpiCard(n) ? "Tree node" : nodeKindLabel(n);
+    ctxHeader(m,"node",single ? n.title || "Untitled" : `${targets.length} nodes selected`,single ? type : "Selection");
+    if (targets.some(organizationObjectLocked)) return ctxLocked(m,"node",n,targets);
+    const quick = ctxQuick(m);
+    for (const id of ["cut","copy","duplicate"]) ctxCommand(quick,id);
+    ctxRemove(quick,targets.length);
+    if (!single){
+      ctxCommand(m,"groupSelection",{label:"Group selection",icon:"group"});
+    } else {
+      ctxItem(m, n.type === "text" || n.type === "status" ? "Edit text" : "Edit title",
+        () => startInlineEditor("node",n.id),{action:"edit-title",icon:"edit"});
+      if (n.type === "note") ctxItem(m,"Edit note content",() => {
+        setSelection("node",n.id); render(); focusNoteInput();
+      },{icon:"label"});
+      if (hasTreeTools(n)){
+        const map = isMindMapNode(n);
+        ctxCommand(m,map ? "addMindMapChild" : "addTreeChild",{icon:"link",kbd:"Tab"});
+        ctxGroup(m,"node:tree",map ? "Mind map" : "Tree",body => {
+          for (const id of treeSurfaceCommands(n)){
+            if (id !== "addMindMapChild" && id !== "addTreeChild") ctxCommand(body,id);
+          }
+          if (isKpiCard(n)) ctxCommand(body,"editKpiCard");
+          if (!map) ctxCommand(body,"showTreeLevels");
+        },{icon:map ? "map" : "tree"});
+      } else if (!isStructuralNode(n)){
+        ctxCommand(m,"addChild",{action:"add-linked",label:"Add linked concept",icon:"link"});
+      }
+      if (n.type === "table") ctxGroup(m, "node:content:table", "Table tools", sub => {
         ctxItem(sub, "Add related table (1:N)", () => addRelatedTable(n.id));
         ctxItem(sub, n.collapsed ? "Expand fields" : "Collapse fields", () => {
           pushHistory();
@@ -620,7 +818,7 @@ function nodeMenu(n, x, y){
           render();
         });
       });
-      if (n.type === "todo") ctxSubmenu(panel, "node:content:todo", "List tools", sub => {
+      if (n.type === "todo") ctxGroup(m, "node:content:todo", "List tools", sub => {
         ctxItem(sub, n.collapsed ? "Expand items" : "Collapse items", () => {
           pushHistory();
           n.collapsed = !n.collapsed;
@@ -628,49 +826,41 @@ function nodeMenu(n, x, y){
         });
         ctxItem(sub, "Add item", () => addTodoItem(n));
       });
-      if (n.type === "frame") ctxSubmenu(panel, "node:content:frame", "Frame", sub => {
-        const frames = targets.filter(target => target.type === "frame");
-        const next = n.collapsed !== true;
-        ctxItem(sub, next ? "Collapse with contents" : "Expand with contents", () => {
-          const changed = frames.filter(frame => (frame.collapsed === true) !== next);
-          if (!changed.length) return;
-          pushHistory();
-          for (const frame of changed) setFrameCollapsed(frame, next, {history:false, select:false, render:false});
-          render();
-        }, {action:"toggle-frame-collapse"});
-      });
-      if (n.type === "status") ctxSubmenu(panel, "node:content:status", "Status", sub => {
-        const statusTargets = targets.filter(target => target.type === "status");
-        ctxLabel(sub, "Status label");
-        for (const label of statusOptions()){
-          ctxItem(sub, (n.status === label ? "✓ " : "") + label, () => {
-            if (statusTargets.every(target => target.status === label)) return;
-            pushHistory();
-            for (const target of statusTargets) target.status = label;
-            render();
-          }, {action:"status-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-")});
-        }
-        ctxSep(sub);
-        ctxLabel(sub, "Indicator side");
-        for (const [side, label] of [["left","Left"],["right","Right"]]){
-          ctxItem(sub, (n.statusSide === side ? "✓ " : "") + label, () => {
-            if (statusTargets.every(target => target.statusSide === side)) return;
-            pushHistory();
-            for (const target of statusTargets) target.statusSide = side;
-            render();
-          }, {action:"status-side-" + side});
-        }
-      });
-    });
-    ctxGroup(m, "node:discover", "Discover", panel => {
-      ctxItem(panel, targets.length > 1 ? "Find references to primary" : "Find references", () => {
-        setSelection("node", n.id);
+    }
+    if (n.type === "frame"){
+      const frames = targets.filter(target => target.type === "frame");
+      const next = n.collapsed !== true;
+      ctxItem(m, next ? "Collapse with contents" : "Expand with contents", () => {
+        const changed = frames.filter(frame => (frame.collapsed === true) !== next);
+        if (!changed.length) return;
+        pushHistory();
+        for (const frame of changed) setFrameCollapsed(frame, next, {history:false, select:false, render:false});
         render();
-        executeCommand("searchReferences");
-      }, {action:"search-references"});
-      ctxItem(panel, "Find connected objects", () => executeCommand("searchConnected"),
-        {action:"search-connected"});
+      }, {action:"toggle-frame-collapse",icon:"layout"});
+    }
+    if (n.type === "status") ctxGroup(m, "node:content:status", "Change status", sub => {
+      const statusTargets = targets.filter(target => target.type === "status");
+      ctxLabel(sub, "Status label");
+      for (const label of statusOptions()){
+        ctxItem(sub, (n.status === label ? "✓ " : "") + label, () => {
+          if (statusTargets.every(target => target.status === label)) return;
+          pushHistory();
+          for (const target of statusTargets) target.status = label;
+          render();
+        }, {action:"status-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-")});
+      }
+      ctxSep(sub);
+      ctxLabel(sub, "Indicator side");
+      for (const [side, label] of [["left","Left"],["right","Right"]]){
+        ctxItem(sub, (n.statusSide === side ? "✓ " : "") + label, () => {
+          if (statusTargets.every(target => target.statusSide === side)) return;
+          pushHistory();
+          for (const target of statusTargets) target.statusSide = side;
+          render();
+        }, {action:"status-side-" + side});
+      }
     });
+    ctxSep(m);
     ctxGroup(m, "node:appearance", "Appearance", panel => {
       const palette = [...new Set([...conceptColors(), ...tableColors()])];
       const fillLabel = n.type === "swimlane" ? "Body background" : n.type === "text" ? "Shape background"
@@ -714,7 +904,7 @@ function nodeMenu(n, x, y){
                 pushHistory(targets.length > 1 ? "size:multi" : "size:"+n.id);
                 applyToTargets(t => { if (t.type === n.type) t.w = v; });
                 commit ? render() : drawOnly();
-              }, {ariaLabel:n.type === "status" ? "Status node width" : "Maximum width"}));
+              }, {context:true,ariaLabel:n.type === "status" ? "Status node width" : "Maximum width"}));
             sub.appendChild(widthRow);
           }
           ctxLabel(sub, "Text size");
@@ -740,7 +930,7 @@ function nodeMenu(n, x, y){
         }
       });
     });
-    ctxGroup(m, "node:arrange", "Arrange", panel => {
+    ctxGroup(m, "node:arrange", single ? "Arrange & size" : "Align, distribute & size", panel => {
       ctxSubmenu(panel, "node:arrange:size", "Size", sub => {
         ctxItem(sub, "Reset size", resetSelectionSizes,
           {action:"reset-size", disabled:!targets.some(hasForcedNodeSize)});
@@ -789,14 +979,14 @@ function nodeMenu(n, x, y){
           ctxItem(sub, "Center horizontally", () => alignSelection("centerX"));
           ctxItem(sub, "Center vertically", () => alignSelection("centerY"));
         });
-        ctxSubmenu(panel, "node:arrange:distribute", "Distribute", sub => {
+        if (targets.length > 2) ctxSubmenu(panel, "node:arrange:distribute", "Distribute", sub => {
           ctxItem(sub, "Distribute horizontally", () => alignSelection("distributeX"));
           ctxItem(sub, "Distribute vertically", () => alignSelection("distributeY"));
         });
       }
       ctxSubmenu(panel, "node:arrange:layer", "Layer order", sub => {
-        ctxItem(sub, "Bring to front", () => reorderNode(n.id, true));
-        ctxItem(sub, "Send to back",   () => reorderNode(n.id, false));
+        ctxItem(sub, "Bring to front", () => reorderNodes(targets, true));
+        ctxItem(sub, "Send to back",   () => reorderNodes(targets, false));
       });
       if (typeof editingRotateSelection === "function" && !isStructuralNode(n))
         ctxSubmenu(panel, "node:arrange:transform", "Transform", sub => {
@@ -814,29 +1004,16 @@ function nodeMenu(n, x, y){
         ctxItem(panel, "Snap selection to grid", () => executeCommand("snapSelectionGrid"),
           {action:"snap-selection-grid"});
     });
-    if (typeof buildOrganizationNodeContext === "function")
-      buildOrganizationNodeContext(m, n, targets);
-    if (typeof buildMetadataNodeContext === "function")
-      buildMetadataNodeContext(m, n, targets);
-    if (typeof buildStyleNodeContext === "function")
-      buildStyleNodeContext(m, n, targets);
-    if (typeof buildFormattingNodeContext === "function")
-      buildFormattingNodeContext(m, n, targets);
-    if (typeof buildPagesNodeContext === "function")
-      buildPagesNodeContext(m,n,targets);
-    if (typeof buildRoutingNodeContext === "function")
-      buildRoutingNodeContext(m,n,targets);
-    if (typeof editingCopyStyle === "function") ctxGroup(m, "node:style-transfer", "Style transfer", panel => {
-      ctxItem(panel, "Copy style", () => executeCommand("copyStyle"), {action:"copy-style"});
-      ctxItem(panel, "Paste style", () => executeCommand("pasteStyle"), {action:"paste-style"});
-      ctxItem(panel, "Format painter", () => executeCommand("formatPainter"), {action:"format-painter"});
-      ctxItem(panel, "Persistent painter", () => executeCommand("formatPainterPersistent"),
-        {action:"format-painter-persistent"});
-    });
-    ctxGroup(m, "node:actions", "Actions", panel => {
-      ctxItem(panel, "Duplicate", duplicateSelection, {kbd:"Ctrl+D"});
-      ctxItem(panel, targets.length > 1 ? "Delete selected nodes" : "Delete node",
-        deleteSelection, {kbd:"Del", danger:true});
+    buildOrganizationNodeContext(m,n,targets);
+    ctxDiscover(m,"node",n);
+    ctxSep(m);
+    ctxGroup(m,"node:more","More tools",panel => {
+      ctxStyleTransfer(panel,"node");
+      buildStyleNodeContext(panel,n,targets);
+      buildFormattingNodeContext(panel,n,targets);
+      buildRoutingNodeContext(panel,n,targets);
+      buildMetadataNodeContext(panel,n,targets);
+      buildPagesNodeContext(panel,n,targets);
     });
   });
 }
@@ -844,9 +1021,17 @@ function edgeMenu(e, x, y){
   const a = nodeById(e.from), b = nodeById(e.to);
   const touchesLinkOnlyNode = linkOnlyNode(a) || linkOnlyNode(b);
   showCtx(x, y, m => {
-    ctxHeader(m, "edge", `${a.title} → ${b.title}`);
+    const targets = isSelected("edge",e.id) ? selectionIds("edge").map(edgeById).filter(Boolean) : [e];
+    const title = `${a.title || "Untitled"} → ${b.title || "Untitled"}`;
+    ctxHeader(m,"edge",title,targets.length > 1 ? `${targets.length} links selected · editing this link` :
+      e.treeBranch ? "Branch link" : "Link");
+    if (targets.some(organizationObjectLocked)) return ctxLocked(m,"edge",e,targets);
+    const quick = ctxQuick(m);
+    ctxItem(quick,"Edit label",() => startInlineEditor("edge",e.id),{action:"edit-label",icon:"edit"});
+    if (!e.treeBranch) ctxItem(quick,"Swap direction",() => routingSwapEndpoints(e),{action:"swap-direction",icon:"swap"});
+    ctxRemove(quick,targets.length);
     ctxGroup(m, "edge:relationship", "Relationship", panel => {
-      if (!touchesLinkOnlyNode){
+      if (!touchesLinkOnlyNode && !e.treeBranch){
         ctxLabel(panel, "Relation type");
         const row = document.createElement("div");
         row.className = "kindrow";
@@ -867,9 +1052,8 @@ function edgeMenu(e, x, y){
         onCustom:() => startInlineEditor("edge", e.id)
       }));
       panel.appendChild(relationshipRow);
-    });
-    ctxGroup(m, "edge:label", "Label", panel => {
-      ctxItem(panel, "Edit label text", () => startInlineEditor("edge", e.id), {kbd:"dbl-click"});
+    },{icon:"link"});
+    ctxGroup(m, "edge:label", "Label colors", panel => {
       ctxSubmenu(panel, "edge:label:text-color", "Text color", sub => {
         ctxColorOverride(sub, fontColors(), e.labelTextColor, edgeLineColor(e),
           (c, commit) => {
@@ -897,7 +1081,7 @@ function edgeMenu(e, x, y){
           }, {inheritLabel:"canvas background", action:"inherit-label-background", key:"label-background"});
       });
     });
-    ctxGroup(m, "edge:line", "Line", panel => {
+    ctxGroup(m, "edge:line", "Line & arrows", panel => {
       ctxSubmenu(panel, "edge:line:arrows", "Arrowheads", sub => {
         const arrowRow = document.createElement("div");
         arrowRow.className = "kindrow";
@@ -930,7 +1114,7 @@ function edgeMenu(e, x, y){
             pushHistory("edge-width:"+e.id);
             formattingSetManualValue(e,"lineWidth",v);
             if (commit){ hideCtx(); render(); } else drawOnly();
-          }, {ariaLabel:"Line width"}));
+          }, {context:true,ariaLabel:"Line width"}));
         sub.appendChild(widthRow);
       });
       ctxSubmenu(panel, "edge:line:color", "Color", sub => {
@@ -989,55 +1173,41 @@ function edgeMenu(e, x, y){
           ctxItem(panel, "Reset all to automatic", () => resetOrthoBend(e));
       }
     });
-    ctxGroup(m, "edge:discover", "Discover", panel => {
-      ctxItem(panel, "Find connected objects", () => executeCommand("searchConnected"),
-        {action:"search-connected"});
-    });
-    if (typeof buildOrganizationEdgeContext === "function")
-      buildOrganizationEdgeContext(m, e);
-    if (typeof buildMetadataEdgeContext === "function")
-      buildMetadataEdgeContext(m, e);
-    if (typeof buildStyleEdgeContext === "function")
-      buildStyleEdgeContext(m, e);
-    if (typeof buildFormattingEdgeContext === "function")
-      buildFormattingEdgeContext(m, e);
-    if (typeof buildPagesEdgeContext === "function")
-      buildPagesEdgeContext(m,e);
-    if (typeof buildRoutingEdgeContext === "function")
-      buildRoutingEdgeContext(m,e);
-    if (typeof editingCopyStyle === "function") ctxGroup(m, "edge:style-transfer", "Style transfer", panel => {
-      ctxItem(panel, "Copy link style", () => executeCommand("copyStyle"), {action:"copy-style"});
-      ctxItem(panel, "Paste link style", () => executeCommand("pasteStyle"), {action:"paste-style"});
-      ctxItem(panel, "Format painter", () => executeCommand("formatPainter"), {action:"format-painter"});
-      ctxItem(panel, "Persistent painter", () => executeCommand("formatPainterPersistent"),
-        {action:"format-painter-persistent"});
-    });
-    ctxGroup(m, "edge:actions", "Actions", panel => {
-      ctxItem(panel, "Swap direction", () => {
-        pushHistory();
-        swapEdgeDirection(e);
-        render();
-      });
-      ctxItem(panel, "Delete edge", deleteSelection, {kbd:"Del", danger:true});
+    ctxSep(m);
+    buildOrganizationEdgeContext(m,e);
+    ctxDiscover(m,"edge");
+    ctxGroup(m,"edge:more","More tools",panel => {
+      buildRoutingEdgeContext(panel,e);
+      ctxStyleTransfer(panel,"edge");
+      buildStyleEdgeContext(panel,e);
+      buildFormattingEdgeContext(panel,e);
+      buildMetadataEdgeContext(panel,e);
+      buildPagesEdgeContext(panel,e);
     });
   });
 }
 function canvasMenu(w, x, y){
   showCtx(x, y, m => {
-    ctxHeader(m, "canvas", "Create, arrange, or view");
+    ctxHeader(m,"canvas",pagesActivePage()?.name || "Current page");
     const opener = ctxItem(m, "Add shape…", () =>
       executeCommand("openShapeLibrary", {point:w, anchor:{x,y}, source:"canvas-context"}),
-      {action:"add-shape"});
+      {action:"add-shape",icon:"add",kbd:commandShortcut(commandDefinition("openShapeLibrary"))});
     opener.classList.add("ctx-add-shape");
     opener.setAttribute("aria-haspopup", "dialog");
     opener.setAttribute("aria-controls", "shapeLibrary");
     ctxGroup(m, "canvas:create", "Quick add", panel => {
       for (const itemId of ["process","decision","text","note","status","table"]){
         const item = SHAPE_LIBRARY_ITEMS.find(entry => entry.id === itemId);
-        ctxItem(panel, item.label, () => executeCommand("insertLibraryItem", {itemId, point:w, source:"canvas-context"}),
+        const button = ctxItem(panel, item.label, () => executeCommand("insertLibraryItem", {itemId, point:w, source:"canvas-context"}),
           {action:"add-" + (itemId === "process" ? "concept" : itemId)});
+        button.prepend(shapeLibraryIcon(itemId));
       }
-    });
+    },{icon:"create"});
+    ctxCommand(m,"newTreeOutline",{icon:"tree",point:w}).setAttribute("aria-haspopup","dialog");
+    ctxCommand(m,"addMindMapRoot",{icon:"map",point:w});
+    if (commandHasClipboard()) ctxCommand(m,"paste",{label:"Paste here",action:"paste-here",icon:"paste",point:w,kbd:""});
+    ctxSep(m);
+    ctxCommand(m,"fit");
     ctxGroup(m, "canvas:layout", "Layout", panel => {
       ctxItem(panel, "Tree layout", () => executeCommand("layoutTree"), {action:"layout-tree"});
       ctxItem(panel, "Schema layout", () => executeCommand("layoutSchema"), {action:"layout-schema"});
@@ -1067,86 +1237,111 @@ function canvasMenu(w, x, y){
       });
     });
     ctxGroup(m, "canvas:view", "View", panel => {
-      ctxItem(panel, "Search diagram", () => executeCommand("search"), {kbd:"Ctrl/Cmd+F", action:"search"});
+      ctxCommand(panel,"search",{label:"Search diagram"});
       ctxSubmenu(panel, "canvas:view:discover", "Discover", sub => {
         ctxItem(sub, "Find hidden or collapsed", () => executeCommand("searchHidden"), {action:"search-hidden"});
         ctxItem(sub, "Find duplicate names", () => executeCommand("searchDuplicates"), {action:"search-duplicates"});
         ctxItem(sub, "Find off-canvas objects", openOffCanvasSearch, {action:"search-offcanvas"});
       });
       ctxSep(panel);
-      ctxItem(panel, "Fit diagram", () => executeCommand("fit"), {kbd:"F", action:"fit"});
       ctxItem(panel, "Actual size (100%)", () => executeCommand("actualSize"), {action:"zoom-actual"});
       ctxSep(panel);
       ctxItem(panel, "Zoom in", () => executeCommand("zoomIn"), {action:"zoom-in"});
       ctxItem(panel, "Zoom out", () => executeCommand("zoomOut"), {action:"zoom-out"});
     });
-    if (typeof buildOrganizationCanvasContext === "function")
-      buildOrganizationCanvasContext(m);
-    if (typeof buildMetadataCanvasContext === "function")
-      buildMetadataCanvasContext(m);
-    if (typeof buildStyleCanvasContext === "function")
-      buildStyleCanvasContext(m);
-    if (typeof buildFormattingCanvasContext === "function")
-      buildFormattingCanvasContext(m);
-    if (typeof buildPagesCanvasContext === "function")
-      buildPagesCanvasContext(m);
-    if (typeof buildRoutingCanvasContext === "function")
-      buildRoutingCanvasContext(m);
+    ctxSep(m);
+    ctxGroup(m,"canvas:more","More tools",panel => {
+      buildOrganizationCanvasContext(panel);
+      buildPagesCanvasContext(panel);
+      buildStyleCanvasContext(panel);
+      buildFormattingCanvasContext(panel);
+      buildRoutingCanvasContext(panel);
+      buildMetadataCanvasContext(panel);
+    });
   });
-  ctxMenu.querySelector(".ctx-add-shape").focus({preventScroll:true});
 }
 
 ctxMenu.addEventListener("keydown", event => {
-  if (!ctxMenu.querySelector(".ctx-add-shape")) return;
-  // While a canvas menu has keyboard focus, its keys must not edit the diagram.
+  // Keep diagram shortcuts out of all menus, including native form controls.
   event.stopPropagation();
-  if (event.key === "Tab"){
-    hideCtx();
-    board.focus({preventScroll:true});
-    return; // Let the browser advance from the canvas in the requested direction.
+  clearTimeout(ctxHover);
+  if (event.defaultPrevented || event.isComposing) return;
+  const target = event.target, key = event.key;
+  if (key === "Escape"){
+    event.preventDefault(); ctxBack(); return;
   }
-  if (event.key === "Escape"){
-    event.preventDefault();
-    hideCtx();
-    board.focus({preventScroll:true});
+  const panel = target.closest(".ctxgroupbody,.ctxsubmenubody,#ctxMenu");
+  const native = target.matches("input,select,textarea,[contenteditable]");
+  if (native && key !== "Tab") return;
+  if (key === "ArrowRight" && target.tagName === "SUMMARY"){
+    event.preventDefault(); ctxEnter(target.parentElement); return;
+  }
+  if (key === "ArrowLeft" && ctxCurrentPanel() !== ctxMenu){
+    event.preventDefault(); ctxBack(); return;
+  }
+  if (!["ArrowDown","ArrowUp","Home","End","Tab"].includes(key)){
+    if (key === "Delete" || key === "Backspace" || ((event.ctrlKey || event.metaKey) && key.toLowerCase() === "d"))
+      event.preventDefault();
     return;
   }
-  if (!["ArrowDown","ArrowUp","Home","End"].includes(event.key)) return;
-  if (event.target.tagName !== "SUMMARY" && event.target.getAttribute("role") !== "menuitem") return;
-  const items = [...ctxMenu.querySelectorAll("button:not(:disabled),summary")].filter(item => {
-    for (let details = item.closest("details"); details; details = details.parentElement.closest("details")){
-      if (!details.open && item !== details.firstElementChild) return false;
-    }
-    return true;
-  });
-  const index = items.indexOf(event.target);
+  const items = ctxPanelItems(panel);
+  const index = items.indexOf(target);
   if (index < 0) return;
+  const step = key === "ArrowUp" || (key === "Tab" && event.shiftKey) ? -1 : 1;
+  if (key === "Tab" && !items[index+step]){
+    hideCtx(); board.focus({preventScroll:true}); return;
+  }
   event.preventDefault();
-  const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
-    (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+  if (panel === ctxMenu && ctxCurrentPanel() !== ctxMenu) ctxBack();
+  const next = key === "Home" ? 0 : key === "End" ? items.length-1 : (index+step+items.length)%items.length;
   items[next].focus();
 });
 
-board.addEventListener("contextmenu", ev => {
+// A mouse selection normally leaves focus on the body; keyboard users may
+// have focused the SVG instead. Do not intercept other controls' native menus.
+window.addEventListener("keydown",ev => {
+  if (ev.defaultPrevented || (ev.target !== board && ev.target !== document.body) ||
+      !(ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10"))) return;
   ev.preventDefault();
-  const nodeEl = ev.target.closest("[data-node]");
-  const edgeEl = ev.target.closest("[data-edge]");
+  const node = firstSelectedNode(), edge = edgeById(firstSelectionId("edge"));
+  const hit = node || edge;
+  const element = hit && [...board.querySelectorAll(node ? "[data-node]" : "[data-edge]")]
+    .find(item => (node ? item.dataset.node : item.dataset.edge) === hit.id);
+  const box = (element || board).getBoundingClientRect();
+  const x = box.left+box.width/2, y = box.top+box.height/2;
+  if (node) nodeMenu(node,x,y);
+  else if (edge) edgeMenu(edge,x,y);
+  else canvasMenu(clientToWorld(x,y),x,y);
+});
+function openBoardContext(target,x,y){
+  const nodeEl = target.closest("[data-node]");
+  const edgeEl = target.closest("[data-edge],[data-edgegrip],[data-edgebend],[data-route-waypoint-edge]");
   if (nodeEl){
-    const n = nodeById(nodeEl.getAttribute("data-node"));
+    const n = nodeById(nodeEl.dataset.node);
+    if (!n) return;
     if (!isSelected("node", n.id)) setSelection("node", n.id);
     render();
-    nodeMenu(n, ev.clientX, ev.clientY);
+    nodeMenu(n,x,y);
   } else if (edgeEl){
-    const e = edgeById(edgeEl.getAttribute("data-edge"));
-    if(!isSelected("edge",e.id))setSelection("edge", e.id);
+    const e = edgeById(edgeEl.dataset.edge || edgeEl.dataset.edgegrip || edgeEl.dataset.edgebend || edgeEl.dataset.routeWaypointEdge);
+    if (!e) return;
+    if (!isSelected("edge",e.id)) setSelection("edge",e.id);
     render();
-    edgeMenu(e, ev.clientX, ev.clientY);
+    edgeMenu(e,x,y);
   } else {
-    canvasMenu(clientToWorld(ev.clientX, ev.clientY), ev.clientX, ev.clientY);
+    canvasMenu(clientToWorld(x,y),x,y);
   }
+}
+board.addEventListener("contextmenu", ev => {
+  ev.preventDefault();
+  clearLongPress();
+  openBoardContext(ev.target,ev.clientX,ev.clientY);
 });
 window.addEventListener("pointerdown", ev => {
   if (ctxMenu.style.display === "block" && !ctxMenu.contains(ev.target)) hideCtx();
 }, true);
+window.addEventListener("resize",fitCtxMenu);
 window.addEventListener("blur", hideCtx);
+ctxMenu.addEventListener("contextmenu",ev => { if (!ev.target.matches("input,textarea")) ev.preventDefault(); });
+ctxMenu.addEventListener("scroll",fitCtxMenu,{passive:true});
 board.addEventListener("wheel", hideCtx, { passive:true });

@@ -1569,8 +1569,9 @@ function applyOrganizationInspectorLockState(){
   }
 }
 function buildOrganizationNodeContext(parent, node, targets){
+  const locked = targets.some(organizationObjectLocked);
   ctxGroup(parent, "node:organization", "Organization", panel => {
-    ctxSubmenu(panel, "node:organization:layer", "Move to layer", sub => {
+    if (!locked) ctxSubmenu(panel, "node:organization:layer", "Move to layer", sub => {
       for (const layer of organizationLayers())
         ctxItem(sub, (targets.every(target => organizationObjectLayerId(target) === layer.id) ? "✓ " : "") + layer.name, () => {
           if (targets.some(organizationObjectLocked)) return announce("Unlock every selected object before moving it.");
@@ -1579,8 +1580,9 @@ function buildOrganizationNodeContext(parent, node, targets){
           render();
         });
     });
-    if (organizationGroups().length) ctxSubmenu(panel, "node:organization:group", "Move to group", sub => {
+    if (!locked && organizationGroups().length) ctxSubmenu(panel, "node:organization:group", "Move to group", sub => {
       ctxItem(sub, "No explicit group", () => {
+        if (targets.some(organizationObjectLocked)) return announce("Unlock every selected object before ungrouping it.");
         pushHistory();
         for (const target of targets) organizationSetObjectLayer(target, organizationObjectLayerId(target));
         render();
@@ -1593,17 +1595,32 @@ function buildOrganizationNodeContext(parent, node, targets){
           render();
         });
     });
-    ctxItem(panel, node.hidden === true ? "Show directly" : "Hide", () =>
-      organizationSetHidden(node, node.hidden !== true));
-    ctxItem(panel, node.locked === true ? "Unlock directly" : "Lock", () =>
-      organizationSetLocked(node, node.locked !== true));
+    if (targets.length > 1){
+      if (!locked){
+        ctxCommand(panel,"hideSelection",{label:"Hide selection"});
+        ctxCommand(panel,"lockSelection",{label:"Lock selection"});
+      } else if (targets.some(organizationDirectLocked)){
+        ctxItem(panel, "Unlock directly locked nodes", () => {
+          pushHistory();
+          for (const target of targets) delete target.locked;
+          render();
+          scheduleOrganizationExplorerRender();
+        });
+      }
+    } else {
+      if (!locked) ctxItem(panel, node.hidden === true ? "Show directly" : "Hide", () =>
+        organizationSetHidden(node, node.hidden !== true));
+      if (!locked || node.locked) ctxItem(panel, node.locked === true ? "Unlock directly" : "Lock", () =>
+        organizationSetLocked(node, node.locked !== true));
+    }
     ctxItem(panel, "Reveal selection", organizationRevealSelection);
     ctxItem(panel, "Open Object Explorer", () => setObjectExplorerOpen(true));
   });
 }
 function buildOrganizationEdgeContext(parent, edge){
+  const locked = organizationObjectLocked(edge);
   ctxGroup(parent, "edge:organization", "Organization", panel => {
-    ctxSubmenu(panel, "edge:organization:layer", "Move to layer", sub => {
+    if (!locked) ctxSubmenu(panel, "edge:organization:layer", "Move to layer", sub => {
       for (const layer of organizationLayers())
         ctxItem(sub, (organizationObjectLayerId(edge) === layer.id ? "✓ " : "") + layer.name, () => {
           if (!organizationCanMutateObject(edge)) return;
@@ -1612,9 +1629,9 @@ function buildOrganizationEdgeContext(parent, edge){
           render();
         });
     });
-    ctxItem(panel, edge.hidden === true ? "Show directly" : "Hide", () =>
+    if (!locked) ctxItem(panel, edge.hidden === true ? "Show directly" : "Hide", () =>
       organizationSetHidden(edge, edge.hidden !== true));
-    ctxItem(panel, edge.locked === true ? "Unlock directly" : "Lock", () =>
+    if (!locked || edge.locked) ctxItem(panel, edge.locked === true ? "Unlock directly" : "Lock", () =>
       organizationSetLocked(edge, edge.locked !== true));
     ctxItem(panel, "Open Object Explorer", () => setObjectExplorerOpen(true));
   });
@@ -1653,7 +1670,7 @@ function initializeOrganizationCommands(){
   });
   registerCommand({
     id:"groupSelection", label:"Group", description:"Create a non-rendered group from the selected nodes",
-    action:createOrganizationGroupFromSelection, enabled:() => selectedNodes().length > 0 && !organizationSelectionLocked(),
+    action:() => createOrganizationGroupFromSelection(), enabled:() => selectedNodes().length > 0 && !organizationSelectionLocked(),
     disabledReason:"Select one or more unlocked nodes.", owner,
     ribbon:{tab:"arrange", group:"Organize", priority:"normal"}
   });

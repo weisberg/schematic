@@ -77,9 +77,34 @@ function studioHistory(redoing){
 function studioFrame(mode, heading, intro){
   const s = treeStudio;
   s.mode = mode; s.dirty = false; s.subform = null; s.entries = null;
+  s.dialog.dataset.mode = mode;
   s.heading.textContent = heading;
   s.intro.textContent = intro;
   s.body.replaceChildren(); s.foot.replaceChildren(); studioMessage("");
+}
+function studioLevels(node){
+  const s = treeStudio, info = treeDepthInfo(node);
+  if (!info?.editable || info.maxLevels < 2){ closeTreeStudio(true); return false; }
+  studioFrame("levels","Show tree levels",`Choose how much of ${info.root.title || "this tree"} to show on the canvas.`);
+  const choices = [["1","1 · Root only"]];
+  for (let i=2;i<info.maxLevels;i++) choices.push([String(i),`${i} levels`]);
+  choices.push(["all",`All ${info.maxLevels} levels`]);
+  if (info.visibleLevels === null) choices.unshift(["","Mixed · individual branches folded"]);
+  const current = info.visibleLevels === null ? "" : info.visibleLevels === info.maxLevels ? "all" : String(info.visibleLevels);
+  const field = studioSelect("treeVisibleLevels",choices,current);
+  if (!current) field.options[0].disabled = true;
+  s.body.append(studioField("Visible levels",field));
+  const apply = studioButton("Apply","apply-levels",() => {
+    const target = nodeById(node.id);
+    if (!target || !setTreeVisibleLevels(target,field.value === "all" ? Infinity : Number(field.value))){
+      studioMessage("The tree could not change. Check for locked or pinned items."); return;
+    }
+    closeTreeStudio(true); board.focus();
+  },{className:"primary",disabled:true});
+  field.onchange = () => { apply.disabled = !field.value || field.value === current; };
+  s.foot.append(studioButton("Cancel","close-levels",() => closeTreeStudio(true)),apply);
+  field.focus();
+  return true;
 }
 function studioFooterHistory(){
   const s = treeStudio, history = studioEl("div","ts-history");
@@ -213,7 +238,7 @@ function studioVisible(node){
   return !hiddenCanvasNodeIds().has(node.id) && !conditionalLensHiddenNodeIds().has(node.id);
 }
 function studioManage(node, focus = true){
-  if (!node || !nodeById(node.id) || node.type !== "concept"){ studioChoose(); return; }
+  if (!node || !nodeById(node.id) || node.type !== "concept" || isMindMapNode(node)){ studioChoose(); return; }
   const s = treeStudio, idx = driverTreeIndex(), root = driverTreeRoot(node,idx);
   const scroll = s.mode === "manage" && s.rootId === root.id ? s.body.querySelector("#treeStudioRows")?.scrollTop || 0 : 0;
   const query = s.mode === "manage" && s.rootId === root.id ? s.findQuery || "" : "";
@@ -473,7 +498,7 @@ function openTreeStudio({mode, node = singleSelectedNode(), point} = {}){
       field.focus(); field.select(); return;
     }
     const typing = ev.target.matches("input,textarea,select");
-    if (!typing && (ev.ctrlKey || ev.metaKey) && ["z","y"].includes(ev.key.toLowerCase()) && treeStudio.mode !== "new" && treeStudio.mode !== "append"){
+    if (!typing && (ev.ctrlKey || ev.metaKey) && ["z","y"].includes(ev.key.toLowerCase()) && ["choose","manage"].includes(treeStudio.mode)){
       ev.preventDefault(); studioHistory(ev.shiftKey || ev.key.toLowerCase() === "y"); return;
     }
     if (ev.key !== "Tab") return;
@@ -481,8 +506,9 @@ function openTreeStudio({mode, node = singleSelectedNode(), point} = {}){
     if (ev.shiftKey && document.activeElement === focusable[0]){ ev.preventDefault(); focusable.at(-1)?.focus(); }
     else if (!ev.shiftKey && document.activeElement === focusable.at(-1)){ ev.preventDefault(); focusable[0]?.focus(); }
   });
+  if (mode === "levels") return studioLevels(node);
   if (mode === "new") studioComposer();
-  else if (node?.type === "concept") studioManage(node);
+  else if (node?.type === "concept" && !isMindMapNode(node)) studioManage(node);
   else if (treePageRoots().length) studioChoose();
   else studioComposer();
   return true;

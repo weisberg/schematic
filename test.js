@@ -10,6 +10,9 @@ const scriptSources = scriptUrls.map(src => src.split("?")[0]);
 const script = scriptSources.map(src => fs.readFileSync(path.join(ROOT, src), "utf8")).join("\n;\n");
 const styles = fs.readFileSync(path.join(ROOT, "styles.css"), "utf8");
 const testDoms = [];
+function closeTestDoms(){
+  for (const dom of testDoms.splice(0)) dom.window.close();
+}
 
 function makeStorage(throwing = false){
   const store = new Map();
@@ -158,9 +161,9 @@ if (process.argv.includes("--api-surface")){
 (async () => {
   sameList(scriptSources, [
     "js/core.js", "js/icon-catalog.js", "js/geometry.js", "js/render.js", "js/routing.js", "js/model.js",
-    "js/kpi-card.js", "js/driver-tree.js", "js/tree-outline.js", "js/tree-operations.js", "js/shape-catalog.js", "js/interactions.js", "js/inspector.js", "js/io.js", "js/search.js", "js/organization.js", "js/metadata.js",
+    "js/kpi-card.js", "js/driver-tree.js", "js/mind-map.js", "js/tree-outline.js", "js/tree-operations.js", "js/shape-catalog.js", "js/interactions.js", "js/inspector.js", "js/io.js", "js/search.js", "js/organization.js", "js/metadata.js",
     "js/style-system.js", "js/pages.js", "js/conditional-formatting.js", "js/editing.js", "js/history.js",
-    "js/shape-picker.js", "js/shape-placement.js", "js/tree-studio.js", "js/commands.js",
+    "js/shape-picker.js", "js/shape-placement.js", "js/tree-studio.js", "js/mind-map-capture.js", "js/mind-map-navigator.js", "js/commands.js",
     "js/context-menu.js", "js/starter-document.js", "js/debug-api.js", "js/runtime.js", "js/bootstrap.js"
   ], "HTML declares the complete runtime dependency order");
   const assetVersion = html.match(/styles\.css\?v=([^"']+)/)?.[1];
@@ -2732,14 +2735,28 @@ if (process.argv.includes("--api-surface")){
     const independent = T.createTreeFromOutline("Standalone",{kind:"kpi",direction:"down"});
     assert(independent.ok && independent.root.kpi && T.treePageRoots().length === 2);
     assert(T.createTreeFromOutline("Driver",{parent:independent.root}).added[0].kpi);
+    const focusRoot = find(root.id), beforeDepth = T.undoDepth;
+    assert(T.setTreeVisibleLevels(focusRoot,1));
+    assert.strictEqual(T.undoDepth,beforeDepth+1,"setting an entire hierarchy's visibility is one undo step");
+    assert(T.treeHiddenNodeIds().has(intake.id) && T.treeHiddenNodeIds().has(verify.id));
+    assert(!T.treeHiddenNodeIds().has(T.treeChildren(independent.root)[0].id),"collapse to root never touches a second tree");
+    assert(T.setTreeVisibleLevels(focusRoot,2));
+    assert(!T.treeHiddenNodeIds().has(intake.id) && T.treeHiddenNodeIds().has(verify.id));
+    assert.strictEqual(T.treeDepthInfo(focusRoot).visibleLevels,2);
+    const depthAfterTwo = T.undoDepth;
+    assert(!T.setTreeVisibleLevels(focusRoot,2) && T.undoDepth === depthAfterTwo);
+    assert(T.setTreeVisibleLevels(focusRoot,Infinity));
+    assert(!T.treeHiddenNodeIds().has(verify.id));
+    T.undo(); assert(T.treeHiddenNodeIds().has(verify.id) && !T.treeHiddenNodeIds().has(intake.id),
+      "undo restores the previous depth boundary");
   }
 
   /* A user can author and revise a tree entirely in the builder, without drawing a link. */
   {
     const {window} = makeDom(), T = window.__T, doc = window.document;
     T.newDoc();
-    doc.getElementById("ribbonTabMindMap").click();
-    const start = doc.querySelector('#ribbonPanelMindMap [data-command="newTreeOutline"]');
+    doc.getElementById("ribbonTabTrees").click();
+    const start = doc.querySelector('#ribbonPanelTrees [data-command="newTreeOutline"]');
     start.focus(); start.click();
     const q = selector => doc.querySelector("#treeStudio "+selector);
     const action = id => q('[data-tree-action="'+id+'"]');
@@ -2764,9 +2781,187 @@ if (process.argv.includes("--api-surface")){
     assert.strictEqual(T.state.nodes.length,6);
     action("finish").click(); assert(!doc.getElementById("treeStudio"));
     T.clearSelection(); T.render();
-    doc.querySelector('#ribbonPanelMindMap [data-command="manageTreeOutline"]').click();
+    doc.querySelector('#ribbonPanelTrees [data-command="manageTreeOutline"]').click();
     assert(q('[data-tree-root]'),"the builder finds existing trees without a canvas selection");
     action("close").click(); assert(!doc.getElementById("treeStudio"));
+    const savedLatency = T.state.nodes.find(n => n.title === "Latency");
+    T.selectNode(savedLatency.id);
+    const treeCommand = id => doc.querySelector('#ribbonPanelTrees [data-command="'+id+'"]');
+    treeCommand("treeOutdent").click();
+    assert.strictEqual(T.treeParent(savedLatency).id,headline.id,"Promote moves the entire branch up a level from the ribbon");
+    treeCommand("treeIndent").click();
+    assert.strictEqual(T.treeParent(savedLatency).id,quality.id);
+    treeCommand("treeDirectionDown").click();
+    assert.strictEqual(T.treeDirection(savedLatency),"down","orientation changes the actual layout, not just button state");
+    assert.strictEqual(treeCommand("treeDirectionDown").getAttribute("aria-pressed"),"true");
+  }
+
+  /* Mind maps grow outward from a fixed center. Their editing tools must not
+     infer ownership from an unrelated link or silently convert an old tree. */
+  {
+    const {window} = makeDom(), T = window.__T;
+    T.newDoc();
+    const hierarchy = T.createTreeFromOutline("Delivery\n  Research",{direction:"down"});
+    const treePositions = hierarchy.added.map(n => [n.id,n.x,n.y]);
+    const root = T.newMindMap({x:1200,y:600}); T.closeInlineEditor(false);
+    const byId = id => T.state.nodes.find(n => n.id === id);
+    const center = () => byId(root.id);
+    const centerXY = [root.x,root.y];
+    const side = n => Math.sign(T.nodeRect(n).cx - T.nodeRect(center()).cx);
+    const primary = () => Array.from(T.treeChildren(center()));
+    assert(T.isMindMapNode(center()) && !T.isMindMapNode(hierarchy.root));
+    assert(!T.setTreeVisibleLevels(center(),1),"hierarchy depth commands do not change mind maps");
+    assert(!T.treePageRoots().some(n => n.id === root.id),"a map is not offered as a hierarchy in Tree Builder");
+    const before = T.undoDepth;
+    T.addMindMapIdeas(center(),["Who","Why","How","When"]);
+    assert.deepStrictEqual(primary().map(n => n.title),["Who","Why","How","When"]);
+    assert.strictEqual(T.undoDepth,before+1,"rapid capture is one undoable edit irrespective of line count");
+    assert.strictEqual(new Set(primary().map(side)).size,2,"topics are placed on both sides without the user arranging them");
+    T.undo(); assert.strictEqual(primary().length,0); T.redo();
+    const branch = primary()[0], leaf = T.addMindMapChild(branch); T.closeInlineEditor(false);
+    const sibling = T.addMindMapSibling(leaf); T.closeInlineEditor(false);
+    assert.strictEqual(T.treeParent(sibling).id,branch.id);
+    assert.strictEqual(side(leaf),side(branch),"subtopics inherit their branch's side");
+    const oldSide = side(leaf);
+    assert(T.flipMindMapBranch(leaf),"a selected descendant can flip its entire primary branch");
+    for (const n of [branch,leaf,sibling]) assert.strictEqual(side(n),-oldSide);
+    const edge = T.state.edges.find(e => e.treeBranch && e.to === leaf.id);
+    assert.strictEqual(edge.fromAnchor,side(leaf) < 0 ? "ml" : "mr");
+    assert.strictEqual(edge.toAnchor,side(leaf) < 0 ? "mr" : "ml");
+    assert.deepStrictEqual([center().x,center().y],centerXY);
+    T.state.edges.push({id:"map-ref",kind:"link",from:leaf.id,to:hierarchy.root.id,label:"References"});
+    T.render();
+    assert(!T.isMindMapNode(hierarchy.root),"a cross-reference is not a map branch");
+    for (const n of primary()) if (side(n) < 0) T.flipMindMapBranch(n);
+    assert(primary().every(n => side(n) > 0),"manual flips can group all main topics on one side");
+    assert(T.balanceMindMap(leaf));
+    assert(primary().some(n => side(n) < 0) && primary().some(n => side(n) > 0));
+    const balancedDepth = T.undoDepth;
+    assert(!T.balanceMindMap(leaf) && T.undoDepth === balancedDepth,"rebalancing an already balanced map is a no-op");
+    assertNoOverlaps([center(),...primary(),leaf,sibling].map(T.nodeRect),"balanced mind-map topics do not intersect");
+    assert.deepStrictEqual(hierarchy.added.map(n => [n.id,byId(n.id).x,byId(n.id).y]),treePositions);
+    const preservedSide = side(branch);
+    assert(T.toggleTreeBranch(branch) && T.treeHiddenNodeIds().has(leaf.id));
+    assert(!T.treeHiddenNodeIds().has(hierarchy.root.id),"folding cannot follow ordinary reference edges");
+    assert(T.toggleTreeBranch(branch) && !T.treeHiddenNodeIds().has(leaf.id));
+    assert.strictEqual(side(leaf),preservedSide,"reopening a folded left or right branch preserves its layout");
+    const otherWing = primary().find(n => side(n) !== side(branch));
+    assert(T.moveTreeBranch(leaf,otherWing));
+    assert.strictEqual(side(leaf),side(otherWing),"a reparented topic follows the destination branch to its side");
+    assert.strictEqual(T.state.edges.find(e => e.id === edge.id).from,otherWing.id);
+    assert(T.moveTreeBranch(leaf,branch));
+    assert.strictEqual(side(leaf),preservedSide);
+
+    const sideBefore = side(leaf), saved = T.serializeDocument({includeHistory:false});
+    T.importDocText(saved);
+    assert(T.isMindMapNode(byId(leaf.id)) && !T.isMindMapNode(byId(hierarchy.root.id)));
+    assert.strictEqual(side(byId(leaf.id)),sideBefore,"branch placement survives a document round trip");
+    assert.deepStrictEqual([center().x,center().y],centerXY);
+    byId(leaf.id).pinned = true; T.render();
+    const protectedDepth = T.undoDepth;
+    assert(!T.flipMindMapBranch(byId(branch.id)));
+    assert.strictEqual(T.undoDepth,protectedDepth,"attempting to flip a fixed subtree cannot add history");
+    assert.strictEqual(side(byId(leaf.id)),sideBefore);
+    T.selectNode(hierarchy.root.id);
+    assert(!T.commandDefinition("captureMindMapIdeas").enabled(),"map commands do not operate on hierarchy selections");
+
+    // Conversion is deliberate and page-local. A second appearance of the
+    // same semantic objects must not change, nor may reference edges vanish.
+    const sourcePage = T.pagesActivePage().id;
+    const copy = T.pagesDuplicate(sourcePage,"reuse",{activate:false,name:"Alternate view"});
+    assert(T.convertToMindMap(byId(hierarchy.root.id)));
+    assert(T.isMindMapNode(byId(hierarchy.added[1].id)));
+    assert(T.state.edges.some(e => e.id === "map-ref" && e.label === "References"));
+    T.undo(); assert(!T.isMindMapNode(byId(hierarchy.root.id)),"explicit conversion can be fully undone");
+    T.redo();
+    T.pagesSwitch(copy.id);
+    const other = T.state.nodes.find(n => n.semanticId === hierarchy.root.semanticId);
+    assert(other && !T.isMindMapNode(other),"converting one appearance does not convert the same hierarchy on another page");
+    T.pagesSwitch(sourcePage);
+    assert(T.isMindMapNode(byId(hierarchy.root.id)));
+  }
+
+  /* Each ribbon has its own vocabulary. Capture and keyboard growth stay in
+     context instead of opening the hierarchy editor or a generic connector. */
+  {
+    const {window} = makeDom(), T = window.__T, doc = window.document;
+    const panel = category => doc.querySelector('[data-ribbon-panel="'+category+'"]');
+    const command = (category,id) => panel(category).querySelector('[data-command="'+id+'"]');
+    const run = (category,id) => {
+      const control = command(category,id);
+      assert(control && control.getAttribute("aria-disabled") === "false",id+" is available"); control.click();
+    };
+    for (const [category,other,ids] of [
+      ["trees","mindmap",["newTreeOutline","manageTreeOutline","addKpiRoot","addTreeChild","treeDirectionDown","treeDirectionRight"]],
+      ["mindmap","trees",["addMindMapRoot","captureMindMapIdeas","addMindMapChild","addMindMapSibling","flipMindMapBranch","balanceMindMap"]]
+    ]){
+      for (const id of ids){
+        assert(command(category,id) && !command(other,id),id+" is in its own ribbon");
+        assert.strictEqual(T.commandDefinition(id).category,category);
+      }
+    }
+    const key = (target,k,opts={}) => target.dispatchEvent(
+      new window.KeyboardEvent("keydown",{key:k,bubbles:true,cancelable:true,...opts}));
+    T.newDoc();
+    doc.querySelector('[data-ribbon-tab="mindmap"]').click();
+    assert.strictEqual(command("mindmap","captureMindMapIdeas").getAttribute("aria-disabled"),"true","capture requires a selected topic");
+    run("mindmap","addMindMapRoot"); T.closeInlineEditor(false);
+    const root = T.state.nodes[0], kids = () => Array.from(T.treeChildren(root));
+    assert(["treeDirectionDown","addTreeChild"].every(id=>command("trees",id).getAttribute("aria-disabled") === "true"),
+      "choosing a map topic cannot accidentally change it via the hierarchy ribbon");
+    run("mindmap","captureMindMapIdeas");
+    const input = doc.getElementById("mindMapCaptureIdeas"), apply = doc.getElementById("mindMapCaptureApply");
+    const fill = value => { input.value=value; input.dispatchEvent(new window.Event("input",{bubbles:true})); };
+    assert(apply.disabled);
+    fill("A".repeat(501)); assert(apply.disabled,"invalid ideas cannot be partially inserted");
+    fill("Research\n\n  Explore  "); assert(!apply.disabled);
+    const before = T.undoDepth;
+    key(input,"Enter"); assert.strictEqual(kids().length,0,"normal Enter in the capture textarea never submits");
+    key(input,"Enter",{ctrlKey:true});
+    assert(!doc.getElementById("mindMapCapture"));
+    assert.deepStrictEqual(kids().map(n=>n.title),["Research","Explore"]);
+    assert.strictEqual(T.undoDepth,before+1);
+    T.selectNode(root.id);
+    run("mindmap","captureMindMapIdeas");
+    key(doc.getElementById("mindMapCaptureIdeas"),"Escape");
+    assert(!doc.getElementById("mindMapCapture"));
+    assert.strictEqual(T.undoDepth,before+1,"canceling capture makes no change");
+    const topic = kids()[0], board = doc.getElementById("board");
+    T.selectNode(topic.id); board.focus(); key(board,"Tab");
+    const subtopic = T.treeChildren(topic)[0];
+    assert(subtopic && T.isMindMapNode(subtopic),"canvas Tab adds a structural subtopic");
+    T.closeInlineEditor(false); board.focus(); key(board,"Enter");
+    assert.strictEqual(T.treeChildren(topic).length,2,"Enter creates a sibling under the same parent");
+    T.closeInlineEditor(false);
+    const count = T.state.nodes.length;
+    T.selectNode(root.id); board.focus(); key(board,"Enter",{repeat:true});
+    assert.strictEqual(T.state.nodes.length,count,"key repeat does not create extra topics");
+    key(board,"Enter"); T.closeInlineEditor(false);
+    assert.strictEqual(kids().length,3,"Enter at the center starts a main branch rather than a second center");
+    T.selectNode(root.id); board.focus(); key(board,"F2");
+    const edit = doc.querySelector(".inline-editor");
+    assert(edit,"F2 renames a selected map topic without consuming Enter's sibling shortcut");
+    const afterGrowth = T.state.nodes.length;
+    edit.value="Edited central topic"; key(edit,"Enter");
+    assert.strictEqual(root.title,"Edited central topic"); assert.strictEqual(T.state.nodes.length,afterGrowth);
+    T.selectNode(subtopic.id);
+    const beforeNav = T.undoDepth;
+    run("mindmap","focusMindMap"); assert.strictEqual(T.selection.ids[0],root.id);
+    run("mindmap","fitMindMap"); assert.strictEqual(T.undoDepth,beforeNav,"re-centering and fitting a map are view changes");
+
+    run("mindmap","addMindMapRoot"); T.closeInlineEditor(false);
+    T.createTreeFromOutline("Research hierarchy\n  Research artifact");
+    T.clearSelection(); T.render(); const beforeFind = T.undoDepth;
+    run("mindmap","findMindMapTopic");
+    const search = doc.getElementById("mindMapNavigatorSearch");
+    const results = () => Array.from(doc.querySelectorAll("#mindMapNavigatorResults [role=option]"));
+    assert.strictEqual(results().length,2,"with no query the navigator lists map centers, not ordinary hierarchies");
+    search.value="Research"; search.dispatchEvent(new window.Event("input",{bubbles:true}));
+    assert.strictEqual(results().length,1,"only visible mind-map topics match the query, irrespective of canvas selection");
+    assert(results()[0].textContent.includes("Edited central topic"),"a matching title includes its map context");
+    key(search,"Enter");
+    assert.strictEqual(T.selection.ids[0],topic.id);
+    assert.strictEqual(T.undoDepth,beforeFind,"finding a topic changes the viewport and selection, not the document");
   }
 
   /* SCH-041 — auto-layout: schema layered */
@@ -4080,6 +4275,9 @@ if (process.argv.includes("--api-surface")){
   }
 
   /* SCH-079 — blank-canvas context menu */
+  // Release earlier editors and their pending UI work before exercising
+  // the menus in fresh documents.
+  closeTestDoms();
   {
     const { window } = makeDom();
     const T = window.__T, doc = window.document, board = doc.getElementById("board");
@@ -4089,20 +4287,22 @@ if (process.argv.includes("--api-surface")){
     assert.strictEqual(menu.style.display, "block", "blank-canvas right-click opens the canvas menu");
     assert.strictEqual(menu.getAttribute("role"), "menu", "context surface exposes menu semantics");
     assert(menu.getAttribute("aria-label").startsWith("Canvas actions"), "canvas menu has an accessible label");
-    sameList([...menu.querySelectorAll(":scope > .ctxgroup > summary span")].map(s => s.textContent),
-      ["Quick add", "Layout", "Selection", "View", "Organize", "Model data",
-        "Styles and reuse", "Formatting & lenses", "Pages", "Smart routing"],
-      "canvas menu groups creation, layout, selection, view, organization, model-data, styles, and formatting actions");
+    for (const group of ["create","layout","selection","view","more"])
+      assert(menu.querySelector(`:scope > [data-ctx-group="canvas:${group}"]`),`canvas exposes ${group} at the top level`);
+    const more = menu.querySelector('[data-ctx-group="canvas:more"]');
+    for (const group of ["metadata","style-system","formatting","pages","smart-routing"])
+      assert(more.querySelector(`[data-ctx-group="canvas:${group}"]`),`advanced canvas tools retain ${group}`);
     assert([...menu.querySelectorAll(":scope > .ctxgroup")].every(group => !group.open),
       "canvas submenus start compact");
     const libraryButton = menu.querySelector(':scope > [data-ctx-action="add-shape"]');
-    assert.strictEqual(menu.querySelectorAll(":scope > .ctxitem").length, 1,
-      "the primary shape-library action is visible without expanding a menu");
+    for (const id of ["add-shape","newTreeOutline","addMindMapRoot","fit"])
+      assert(menu.querySelector(`[data-ctx-action="${id}"]`)?.closest("details") === null,
+        `${id} is available without opening any submenu`);
     assert.strictEqual(doc.activeElement, libraryButton, "the shape library is the first keyboard action");
     assert.strictEqual(libraryButton.getAttribute("aria-haspopup"), "dialog");
     assert([...menu.querySelectorAll(":scope > .ctxgroup > summary")].every(summary =>
       summary.getAttribute("role") === "menuitem" &&
-      summary.getAttribute("aria-haspopup") === "true" &&
+      ["true","menu"].includes(summary.getAttribute("aria-haspopup")) &&
       summary.getAttribute("aria-expanded") === "false"),
     "context submenu summaries expose accessible collapsed-menu state");
     const createGroup = menu.querySelector('[data-ctx-group="canvas:create"]');
@@ -4124,8 +4324,8 @@ if (process.argv.includes("--api-surface")){
     sameList([...menu.querySelectorAll('[data-ctx-group="canvas:view"] [data-ctx-action]')]
       .map(button => button.getAttribute("data-ctx-action")),
       ["search", "search-hidden", "search-duplicates", "search-offcanvas",
-       "fit", "zoom-actual", "zoom-in", "zoom-out"],
-      "canvas menu exposes discovery, fit, and direct zoom controls");
+       "zoom-actual", "zoom-in", "zoom-out"],
+      "View retains discovery and zoom controls without duplicating Fit");
 
     const beforeGallery = T.state.nodes.length;
     libraryButton.click();
@@ -4150,13 +4350,15 @@ if (process.argv.includes("--api-surface")){
 
     const textElement = doc.querySelector(`[data-node="${text.id}"]`);
     firePointer(window, textElement, "contextmenu", {clientX:500, clientY:400, button:2});
-    assert.strictEqual(menu.querySelector(".ctxhead small").textContent, "Node",
+    assert(menu.getAttribute("aria-label").startsWith("Node actions") &&
+      /text/i.test(menu.querySelector(".ctxhead small").textContent),
       "node right-click keeps precedence over the canvas menu");
     assert(!menu.querySelector('[data-ctx-group="canvas:create"]'),
       "node menu does not leak canvas creation actions");
     const edgeElement = doc.querySelector("[data-edge]");
     firePointer(window, edgeElement, "contextmenu", {clientX:600, clientY:400, button:2});
-    assert.strictEqual(menu.querySelector(".ctxhead small").textContent, "Edge",
+    assert(menu.getAttribute("aria-label").startsWith("Edge actions") &&
+      menu.querySelector(".ctxhead small").textContent,
       "edge right-click keeps precedence over the canvas menu");
 
     firePointer(window, board, "contextmenu", {clientX:900, clientY:650, button:2});
@@ -4194,6 +4396,128 @@ if (process.argv.includes("--api-surface")){
     firePointer(window, board, "contextmenu", {clientX:700, clientY:500, button:2});
     firePointer(window, doc.body, "pointerdown", {clientX:20, clientY:20});
     assert.strictEqual(menu.style.display, "none", "outside pointerdown dismisses the canvas menu");
+  }
+
+  /* Context actions must work from both the mouse and the keyboard. In
+     particular, navigating the menu must never nudge or delete its targets. */
+  {
+    const {window} = makeDom(), T = window.__T, doc = window.document;
+    const board = doc.getElementById("board"), menu = doc.getElementById("ctxMenu");
+    const action = id => menu.querySelector(`[data-ctx-action="${id}"]`);
+    const quick = id => menu.querySelector(`.ctxquick [data-ctx-action="${id}"]`);
+    const key = (name,opts={}) => doc.activeElement.dispatchEvent(new window.KeyboardEvent("keydown",
+      {key:name,bubbles:true,cancelable:true,...opts}));
+    const openSelection = () => {
+      board.focus();
+      key("F10",{shiftKey:true});
+      assert.strictEqual(menu.style.display,"block","Shift+F10 opens actions for the selection");
+      assert(menu.contains(doc.activeElement),"the menu takes keyboard focus");
+    };
+    T.importDocText(JSON.stringify({version:1,nextId:12,nodes:[
+      {id:"n1",type:"concept",x:30,y:80,title:"One"},
+      {id:"n2",type:"concept",x:320,y:80,title:"Two"}
+    ],edges:[{id:"e1",kind:"link",from:"n1",to:"n2",label:"Related"}]}));
+    T.selectNode("n1");
+    openSelection();
+    for (const id of ["cut","copy","duplicate","delete"]) assert(quick(id),`node quick actions include ${id}`);
+    for (const id of ["edit-title","add-linked"])
+      assert(action(id)?.closest("details") === null,`single-node ${id} is immediately available`);
+    const before = T.undoDepth;
+    key("Delete"); key("d",{ctrlKey:true});
+    assert.strictEqual(T.state.nodes.length,2,"menu keystrokes cannot delete or duplicate a node");
+    const appearance = menu.querySelector('[data-ctx-group="node:appearance"]');
+    const shape = menu.querySelector('[data-ctx-submenu="node:appearance:shape"]');
+    appearance.querySelector("summary").focus(); key("ArrowRight");
+    assert(appearance.open && appearance.querySelector(".ctxgroupbody").contains(doc.activeElement),
+      "Right enters Appearance rather than leaving focus on its summary");
+    shape.querySelector("summary").focus(); key("ArrowRight");
+    assert(shape.open && doc.activeElement.matches("[data-shape-option]"),"Right enters the nested shape choices");
+    key("ArrowLeft");
+    assert(!shape.open && appearance.open,"Left exits just the nested section");
+    assert.strictEqual(doc.activeElement,shape.querySelector("summary"),"Left restores the submenu trigger");
+    const text = menu.querySelector('[data-ctx-submenu="node:appearance:text"]');
+    text.querySelector("summary").click();
+    for (const input of text.querySelectorAll(".sizeval,.hexinput")){
+      input.focus(); key("Tab");
+    }
+    assert.strictEqual(T.undoDepth,before,"tabbing through untouched form fields creates no edits");
+    key("Escape");
+    key("Escape");
+    assert(!appearance.open && menu.style.display === "block","Escape backs out before dismissing the menu");
+    key("Escape");
+    assert.strictEqual(menu.style.display,"none");
+    assert.strictEqual(doc.activeElement,board,"keyboard dismissal returns focus to the board");
+    assert(T.isSelected("node","n1") && T.undoDepth === before,"menu navigation preserves selection and history");
+
+    openSelection(); quick("copy").click();
+    assert(T.commandDefinition("paste").enabled(),"Copy populates the shared clipboard");
+    assert.strictEqual(menu.style.display,"none");
+    T.setSelection("node",["n1","n2"]); T.render();
+    firePointer(window,doc.querySelector('#nodeLayer [data-node="n2"]'),"contextmenu",{button:2});
+    assert(!action("edit-title"),"multi-selection does not show a misleading single-node rename");
+    quick("duplicate").click();
+    assert.strictEqual(T.state.nodes.length,4,"Duplicate retains the entire right-clicked selection");
+    assert.strictEqual(T.state.edges.length,2,"Duplicate includes links inside the selection");
+    openSelection(); quick("delete").click();
+    sameList(T.state.nodes.map(n=>n.id),["n1","n2"],"Delete removes just the duplicated selection");
+
+    T.setSelection("edge","e1"); T.render(); openSelection();
+    for (const id of ["edit-label","swap-direction","delete"]) assert(quick(id),`link quick actions include ${id}`);
+    key("Delete"); assert.strictEqual(T.state.edges.length,1,"link menu absorbs destructive shortcuts too");
+    quick("swap-direction").click();
+    const edge = T.state.edges[0];
+    assert(edge.from === "n2" && edge.to === "n1","Swap direction applies to the selected link");
+    assert.strictEqual(menu.style.display,"none");
+
+    const locked = T.state.nodes[0];
+    T.organizationSetLocked(locked,true);
+    T.selectNode(locked.id); openSelection();
+    assert(!quick("delete") && !action("edit-title") && !menu.querySelector('[data-ctx-group="node:appearance"]'),
+      "a locked object is not presented as editable");
+    assert(menu.querySelector('[data-ctx-group="node:discover"]'),"a locked object is still searchable");
+    const organization = menu.querySelector('[data-ctx-group="node:organization"]');
+    organization.querySelector("summary").click();
+    assert(organization.open,"the lock guard allows access to the Organization submenu");
+    const unlock = [...organization.querySelectorAll("button")].find(b => /Unlock/i.test(b.textContent));
+    unlock.click();
+    assert(!T.organizationObjectLocked(locked),"the user can release a direct lock from the menu");
+
+    T.setView({x:40,y:20,k:2});
+    const openCanvas = () => firePointer(window,board,"contextmenu",{clientX:640,clientY:420,button:2});
+    T.setSelection("node",["n1","n2"]); T.render(); openSelection(); quick("copy").click();
+    const pasteHistory = T.undoDepth;
+    openCanvas(); action("paste-here").click();
+    const pasted = T.state.nodes.filter(n => T.isSelected("node",n.id));
+    assert.strictEqual(pasted.length,2);
+    const bounds = T.documentBounds(pasted);
+    closeEnough(bounds.cx,300,"Paste here centers the selection at the clicked world x");
+    closeEnough(bounds.cy,200,"Paste here centers the selection at the clicked world y");
+    closeEnough(pasted[1].x-pasted[0].x,290,"relative positions survive non-uniform translation");
+    assert.strictEqual(T.state.edges.length,2,"Paste here carries internal links");
+    assert.strictEqual(T.undoDepth,pasteHistory+1,"Paste here is a single undoable operation");
+    openSelection();
+    const layer = menu.querySelector('[data-ctx-submenu="node:arrange:layer"]');
+    [...layer.querySelectorAll(".ctxitem")].find(b => b.textContent.includes("Send to back")).click();
+    sameList(T.state.nodes.slice(0,2).map(n=>n.id),pasted.map(n=>n.id),
+      "layer ordering moves all selected nodes and preserves their relative order");
+    openSelection(); action("groupSelection").click();
+    const group = T.state.organization.groups.at(-1);
+    assert.strictEqual(group.name,"Group");
+    assert(T.state.nodes.slice(0,2).every(n => n.groupId === group.id),"grouping includes every selected object");
+    T.undo(); T.undo();
+    T.undo(); assert.strictEqual(T.state.nodes.length,2);
+
+    T.newDoc(); T.setView({x:40,y:20,k:2});
+    openCanvas(); action("newTreeOutline").click();
+    assert.strictEqual(menu.style.display,"none");
+    assert.strictEqual(doc.activeElement.id,"treeStudioOutline","New tree transfers focus to the outline editor");
+    key("Escape");
+    openCanvas(); action("addMindMapRoot").click();
+    const center = T.state.nodes[0];
+    assert(T.isMindMapNode(center),"New mind map places a real central topic");
+    closeEnough(T.nodeRect(center).cx,300,"map creation retains the context click's world x");
+    closeEnough(T.nodeRect(center).cy,200,"map creation retains the context click's world y");
+    T.closeInlineEditor(false);
   }
 
   {
@@ -5696,7 +6020,7 @@ if (process.argv.includes("--api-surface")){
 
     const tabs = [...doc.querySelectorAll("#appRibbon [role=tab]")];
     sameList(tabs.map(tab => tab.dataset.ribbonTab),
-      ["home","insert","mindmap","arrange","layout","transform","model","view","export","selection"],
+      ["home","insert","trees","mindmap","arrange","layout","transform","model","view","export","selection"],
       "ribbon exposes task-oriented tabs plus a contextual Selection tab");
     assert.strictEqual(T.activeRibbonTab, "insert", "shape insertion starts active");
     assert.strictEqual(doc.getElementById("ribbonPanelInsert").hidden, false,
@@ -5716,7 +6040,9 @@ if (process.argv.includes("--api-surface")){
     const insertTab = doc.getElementById("ribbonTabInsert");
     insertTab.focus();
     insertTab.dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
-    assert.strictEqual(T.activeRibbonTab, "mindmap", "ArrowRight opens the mind-map tools from Insert");
+    assert.strictEqual(T.activeRibbonTab, "trees", "ArrowRight opens structural tree tools from Insert");
+    doc.getElementById("ribbonTabTrees").dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
+    assert.strictEqual(T.activeRibbonTab, "mindmap", "mind mapping is its own keyboard-accessible tab");
     doc.getElementById("ribbonTabMindMap").dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
     assert.strictEqual(T.activeRibbonTab, "arrange", "ArrowRight advances across ribbon tabs");
     doc.getElementById("btnArrangeMenu").dispatchEvent(
@@ -6143,7 +6469,7 @@ if (process.argv.includes("--api-surface")){
       "I shortcut is registered in the cheat sheet");
   }
 
-  /* Mind-map creation keeps the user in context and gives blank canvases a clear first action. */
+  /* Ordinary concepts keep the original linked-child flow alongside mind-map creation. */
   {
     const { window } = makeDom();
     const T = window.__T, doc = window.document;
@@ -6161,8 +6487,8 @@ if (process.argv.includes("--api-surface")){
     doc.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true}));
     assert.strictEqual(doc.activeElement, addShape, "canceling restores the inspector launcher");
     assert.strictEqual(T.state.nodes.length, 0, "browsing the library leaves the empty diagram intact");
-    assert(starter && /central idea/i.test(starter.textContent),
-      "blank inspector offers a clear central-idea action");
+    assert(starter && /concept/i.test(starter.textContent),
+      "blank inspector offers a standalone concept without starting a mind map");
     assert(help && !help.open,
       "long-form canvas guidance starts collapsed instead of filling the inspector");
     starter.click();
@@ -6276,7 +6602,7 @@ if (process.argv.includes("--api-surface")){
     assert(menu.querySelector('[data-shape-option="decision"]'), "concept menu retains shape actions");
     assert(menu.querySelector('[aria-label="Font size"]'), "concept menu retains text sizing");
     assert(menu.querySelectorAll(".swatch").length >= 10, "concept menu retains fill and text palettes");
-    assert([...menu.querySelectorAll(".ctxitem span")].some(s => s.textContent === "Add linked concept"),
+    assert(menu.querySelector('[data-ctx-action="add-linked"]'),
       "concept menu retains linked-node creation");
 
     const edge = T.state.edges.find(e => e.label === "drives");
@@ -6294,11 +6620,12 @@ if (process.argv.includes("--api-surface")){
       "edge menu retains arrow controls");
     assert(menu.querySelector('[aria-label="Line style"]') && menu.querySelector('[aria-label="Line width"]'),
       "edge menu retains line style and width controls");
-    assert([...menu.querySelectorAll(".ctxitem span")].some(s => s.textContent === "Swap direction"),
+    assert(menu.querySelector('.ctxquick [data-ctx-action="swap-direction"]'),
       "edge menu retains direction swapping");
   }
 
   /* SCH-071 — task-grouped inspector and compact context disclosures. */
+  closeTestDoms();
   {
     const { window } = makeDom();
     const T = window.__T;
@@ -6367,50 +6694,48 @@ if (process.argv.includes("--api-surface")){
     let menu = doc.getElementById("ctxMenu");
     assert.strictEqual(menu.querySelector(".ctxhead strong").textContent, "Tiered rewards",
       "node menu starts with object context");
-    sameList([...menu.querySelectorAll(":scope > .ctxgroup > summary span")].map(s => s.textContent),
-      ["Content","Discover","Appearance","Arrange","Organization","Metadata","Styles","Formatting",
-        "Object & pages","Attached links","Style transfer","Actions"],
-      "node menu groups all actions into task submenus");
+    const verifyContextGroups = (kind,primary,advanced) => {
+      for (const key of primary)
+        assert(menu.querySelector(`:scope > [data-ctx-group="${kind}:${key}"]`),`${kind} keeps ${key} handy`);
+      const more = menu.querySelector(`:scope > [data-ctx-group="${kind}:more"]`);
+      assert(more,`${kind} has a single advanced tools group`);
+      for (const key of advanced)
+        assert(more.querySelector(`[data-ctx-group="${kind}:${key}"]`),`${kind} keeps ${key} under More`);
+    };
+    verifyContextGroups("node",["appearance","arrange"],["metadata","formatting","pages"]);
     assert([...menu.querySelectorAll(":scope > .ctxgroup")].every(g => !g.open),
       "context disclosures start compact");
     assert(menu.querySelector('[data-ctx-group="node:appearance"] [data-shape-option="decision"]'),
       "collapsed appearance group retains shape capability");
-    assert.strictEqual(menu.querySelectorAll(":scope > .ctxitem").length, 0,
-      "node menus have no monolithic root-level action list");
-    sameList([...menu.querySelectorAll('[data-ctx-group="node:appearance"] > .ctxgroupbody > .ctxsubmenu > summary span')]
-      .map(s => s.textContent), ["Fill color","Shape","Text"],
-      "dense node appearance controls are divided into nested submenus");
-    const nodeContentGroup = menu.querySelector('[data-ctx-group="node:content"]');
-    nodeContentGroup.open = true;
-    nodeContentGroup.dispatchEvent(new window.Event("toggle"));
+    for (const key of ["fill","shape","text"])
+      assert(menu.querySelector(`[data-ctx-group="node:appearance"] [data-ctx-submenu="node:appearance:${key}"]`),
+        `appearance retains the ${key} submenu`);
+    const arrangeGroup = menu.querySelector('[data-ctx-group="node:arrange"]');
+    arrangeGroup.open = true;
+    arrangeGroup.dispatchEvent(new window.Event("toggle"));
     const nodeAppearanceGroup = menu.querySelector('[data-ctx-group="node:appearance"]');
     nodeAppearanceGroup.open = true;
     nodeAppearanceGroup.dispatchEvent(new window.Event("toggle"));
-    assert.strictEqual(nodeContentGroup.open, false,
+    assert.strictEqual(arrangeGroup.open, false,
       "opening a node submenu closes its sibling instead of growing a monolithic menu");
 
     const edge = T.state.edges.find(e => e.label === "drives");
     T.edgeMenu(edge, 20, 20);
     menu = doc.getElementById("ctxMenu");
-    sameList([...menu.querySelectorAll(":scope > .ctxgroup > summary span")].map(s => s.textContent),
-      ["Relationship","Label","Line","Routing","Discover","Organization","Metadata","Styles","Formatting",
-        "Relationship scope","Smart routing","Style transfer","Actions"],
-      "edge menu groups controls by task");
+    verifyContextGroups("edge",["relationship","line","routing"],["metadata","formatting","pages"]);
     assert(menu.querySelector('[data-ctx-group="edge:line"] [aria-label="Line width"]'),
       "edge line disclosure retains line controls");
     assert(menu.querySelector('[data-ctx-group="edge:relationship"] [data-edge-relationship]'),
       "edge relationship disclosure retains presets");
-    assert.strictEqual(menu.querySelectorAll(":scope > .ctxitem").length, 0,
-      "edge menus have no monolithic root-level action list");
-    sameList([...menu.querySelectorAll('[data-ctx-group="edge:line"] > .ctxgroupbody > .ctxsubmenu > summary span')]
-      .map(s => s.textContent), ["Arrowheads","Style and width","Color"],
-      "dense line controls are divided into nested submenus");
+    for (const key of ["arrows","style","color"])
+      assert(menu.querySelector(`[data-ctx-group="edge:line"] [data-ctx-submenu="edge:line:${key}"]`),
+        `line retains the ${key} submenu`);
     const edgeLineGroup = menu.querySelector('[data-ctx-group="edge:line"]');
     edgeLineGroup.open = true;
     edgeLineGroup.dispatchEvent(new window.Event("toggle"));
     T.edgeMenu(edge, 20, 20);
-    assert(doc.querySelector('[data-ctx-group="edge:line"]').open,
-      "context disclosure state survives reopening the menu");
+    assert(!doc.querySelector('[data-ctx-group="edge:line"]').open,
+      "reopening the menu starts at the root instead of restoring a stale submenu");
 
     T.setSelection("edge", edge.id);
     T.render();
@@ -6432,7 +6757,7 @@ if (process.argv.includes("--api-surface")){
     const board = doc.getElementById("board");
     firePointer(window, board, "contextmenu", {clientX:800, clientY:700});
     menu = doc.getElementById("ctxMenu");
-    assert.strictEqual(menu.querySelector(".ctxhead strong").textContent, "Create, arrange, or view",
+    assert(menu.getAttribute("aria-label").startsWith("Canvas actions") && menu.querySelector(".ctxhead strong").textContent,
       "canvas menu explains its scope");
     assert(menu.querySelector('[data-ctx-action="add-note"]'),
       "canvas menu retains all creation actions");
@@ -7988,6 +8313,9 @@ if (process.argv.includes("--api-surface")){
 
   /* Search performance fixture: 10k objects and 20k relationships. */
   {
+    // Earlier independent scenarios have finished, including their timers and
+    // observers. Do not benchmark one editor while retaining a hundred others.
+    closeTestDoms();
     const { window } = makeDom();
     const T = window.__T;
     const nodes = [];
@@ -9215,6 +9543,6 @@ if (process.argv.includes("--api-surface")){
     closeEnough(rect.cy,45,"drop center accounts for vertical pan and zoom");
   }
 
-  for (const dom of testDoms) dom.window.close();
+  closeTestDoms();
   console.log("ALL TESTS PASSED");
 })();

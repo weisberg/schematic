@@ -83,6 +83,7 @@ function treeDirection(node, index = driverTreeRenderIndex()){
    at a time. In a downward tree the breadth is the nodes' widths, not their
    heights: simply rotating the coordinates would overlap wide labels. */
 function driverTreePlacement(root, index){
+  if (root.mindMap === true) return mindMapPlacement(root,index);
   const down = root.treeDirection === "down", levelGap = down ? 56 : 72, siblingGap = down ? 30 : 22;
   const rows = [], levelSizes = [], pending = [{node:root,depth:0}];
   while (pending.length){
@@ -128,6 +129,7 @@ function applyDriverTreePlacement(placement){
 function arrangeDriverTree(node = singleSelectedNode()){
   if (!node || node.type !== "concept" || !organizationCanMutateObject(node)) return false;
   const index = driverTreeIndex();
+  if (isMindMapNode(node,index) && !canAddMindMapTopics(node,index)) return false;
   const plan = driverTreePlacement(driverTreeRoot(node,index),index);
   if (!plan.some(p => p.node.pinned !== true && !organizationObjectLocked(p.node) &&
       (p.node.x !== p.x || p.node.y !== p.y))) return false;
@@ -144,7 +146,7 @@ function driverTreeHiddenNodes(){
 }
 function canSetTreeDirection(node, direction, index = driverTreeRenderIndex()){
   if (direction !== "down" && direction !== "right" || !node || index.byId.get(node.id) !== node ||
-      !hasTreeTools(node) || treeDirection(node,index) === direction) return false;
+      !hasTreeTools(node) || isMindMapNode(node,index) || treeDirection(node,index) === direction) return false;
   const root = driverTreeRoot(node,index), hidden = driverTreeHiddenNodes();
   if (hidden.has(node.id) || hidden.has(root.id) || organizationObjectLocked(root) || organizationObjectLocked(node)) return false;
   // The root is the fixed point, so a pin there is harmless. Reject a partial
@@ -229,6 +231,7 @@ function addKpiRoot(point = viewCenter()){
 function insertTreeChild(parent,after){
   if (!parent || parent.type !== "concept" || !organizationCanMutateObject(parent)) return null;
   const root = driverTreeRoot(parent,driverTreeIndex());
+  if (root.mindMap === true) return mapInsert(parent,["New topic"],after,true)[0] || null;
   pushHistory();
   // A plain concept promoted to a tree remains a tree after its last child
   // is removed, including when the generic canvas Delete command is used.
@@ -254,7 +257,7 @@ function addTreeSibling(node = singleSelectedNode()){
   return insertTreeChild(treeParent(node,driverTreeIndex()),node);
 }
 function canInsertTreeParent(node,index = driverTreeRenderIndex()){
-  if (!node || index.byId.get(node.id) !== node) return false;
+  if (!node || index.byId.get(node.id) !== node || isMindMapNode(node,index)) return false;
   const parent = treeParent(node,index), hidden = driverTreeHiddenNodes();
   if (hidden.has(node.id) || (!parent && !hasTreeTools(node)) ||
       (parent && (hidden.has(parent.id) || organizationObjectLocked(parent)))) return false;
@@ -305,6 +308,7 @@ function moveTreeTargets(node = singleSelectedNode(), index = driverTreeRenderIn
       organizationObjectHidden(edge) || [node,parent,edge].some(object => organizationObjectLocked(object))) return [];
   const hidden = driverTreeHiddenNodes();
   if (hidden.has(node.id) || hidden.has(parent.id)) return [];
+  if (isMindMapNode(node,index) && !canAddMindMapTopics(node,index)) return [];
   const result = [], stack = [driverTreeRoot(parent,index)];
   while (stack.length){
     const possible = stack.pop();
@@ -342,17 +346,25 @@ function reparentDriverEdge(node,newParent,index,direction = treeDirection(newPa
 function moveTreeBranch(node, newParent){
   const index = driverTreeIndex();
   if (!newParent || !moveTreeTargets(node,index).includes(newParent)) return false;
-  const root = driverTreeRoot(node,index);
+  const root = driverTreeRoot(node,index), previousSide = mindMapSide(node,index);
   pushHistory();
   reparentDriverEdge(node,newParent,index);
-  applyDriverTreePlacement(driverTreePlacement(root,driverTreeIndex()));
+  const updated = driverTreeIndex();
+  if (root.mindMap === true){
+    // Promoting to the center keeps the topic on its original side. Moving
+    // under another topic makes the entire branch inherit that topic's wing.
+    if (newParent === root) node.mindMapSide = previousSide;
+    else delete node.mindMapSide;
+    mapOrientBranch(node,mindMapSide(node,updated),updated);
+  }
+  applyDriverTreePlacement(driverTreePlacement(root,updated));
   driverTreeFocus(node,false);
   return true;
 }
 function treeStructureActions(node, index = driverTreeRenderIndex()){
   const actions = {up:false,down:false,indent:false,outdent:false};
   const parent = treeParent(node,index), edge = index.parentEdges.get(node?.id);
-  if (!parent || !edge || index.byId.get(node.id) !== node) return actions;
+  if (!parent || !edge || index.byId.get(node.id) !== node || isMindMapNode(node,index)) return actions;
   const hidden = driverTreeHiddenNodes();
   const writable = n => !!n && !hidden.has(n.id) && !organizationObjectLocked(n);
   const edgeWritable = e => !!e && !organizationObjectLocked(e) && !organizationObjectHidden(e);
@@ -396,6 +408,7 @@ function toggleTreeBranch(node = singleSelectedNode()){
   if (!node || node.type !== "concept" || !organizationCanMutateObject(node)) return false;
   const index = driverTreeIndex();
   if (!treeChildren(node,index).length) return false;
+  if (isMindMapNode(node,index) && !canAddMindMapTopics(node,index)) return false;
   pushHistory();
   if (node.branchCollapsed === true) delete node.branchCollapsed;
   else node.branchCollapsed = true;
