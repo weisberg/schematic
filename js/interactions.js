@@ -484,6 +484,7 @@ board.addEventListener("pointerdown", ev => {
   const todoAddEl = ev.target.closest("[data-todoadd]");
   const fieldHandleEl = ev.target.closest("[data-fieldhandle]");
   const handleEl = ev.target.closest("[data-handle]");
+  const centerHandle = handleEl?.getAttribute("data-anchor") === "mc";
   const collapseEl = ev.target.closest("[data-collapse]");
   const resizeEl = ev.target.closest("[data-frame-resize]");
   const edgeBendEl = ev.target.closest("[data-edgebend]");
@@ -585,7 +586,7 @@ board.addEventListener("pointerdown", ev => {
     board.classList.add("connecting");
     return;
   }
-  if (handleEl){
+  if (handleEl && !centerHandle){
     const source = nodeById(handleEl.getAttribute("data-handle"));
     if (typeof organizationCanMutateObject === "function" && !organizationCanMutateObject(source)) return;
     drag = { mode:"connect", from: { id: handleEl.getAttribute("data-handle"),
@@ -724,6 +725,13 @@ board.addEventListener("pointerdown", ev => {
       announce("This object or another selected object is locked.");
       return;
     }
+    // The center attachment sits over the title. Let taps select/edit the node;
+    // distinguish an intentional connection drag from minor pointer movement.
+    if (centerHandle && !ev.altKey){
+      drag = {mode:"center-handle", id, x:ev.clientX, y:ev.clientY, shiftToggle:ev.shiftKey};
+      render();
+      return;
+    }
     const selectedIds = new Set(selectionIds("node"));
     if (ev.shiftKey && !wasSelected) selectedIds.add(id);
     const moveIds = new Set(selectedIds);
@@ -794,6 +802,14 @@ board.addEventListener("pointermove", ev => {
     if (prev && dist(prev, {x:ev.clientX, y:ev.clientY}) > 0 && longPress && dist(longPress.start, {x:ev.clientX, y:ev.clientY}) > 8) clearLongPress();
   }
   if (!drag) return;
+  if (drag.mode === "center-handle"){
+    const threshold = ev.pointerType === "touch" ? 8 : 4;
+    if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) <= threshold) return;
+    clearLongPress();
+    lastPress = null;
+    drag = {mode:"connect", from:{id:drag.id, anchor:"mc"}};
+    board.classList.add("connecting");
+  }
   if (drag.mode === "pan"){
     view.x = drag.vx + (ev.clientX - drag.sx);
     view.y = drag.vy + (ev.clientY - drag.sy);
@@ -995,6 +1011,8 @@ board.addEventListener("pointerup", ev => {
   if (!drag) return;
   if (drag.mode === "pan" && !drag.moved){
     clearSelection(); render();
+  } else if (drag.mode === "center-handle"){
+    if (drag.shiftToggle){ toggleNodeSelection(drag.id); render(); }
   } else if (drag.mode === "node"){
     const hadGuides = !!drag.guides;
     if (!drag.moved && drag.shiftToggle){
@@ -1066,6 +1084,7 @@ board.addEventListener("pointercancel", ev => {
   clearLongPress();
   if (activePointers.size < 2) touchGesture = null;
   const redrawDraft = drag && (drag.mode === "ortho-bend" || drag.mode === "edge-label" ||
+    drag.mode === "connect" || drag.mode === "reattach" ||
     drag.mode === "route-waypoint" || drag.mode === "route-junction" ||
     (drag.mode === "node" && drag.guides) || drag.mode === "guide");
   if (typeof historyFinalizePendingTransaction === "function") historyFinalizePendingTransaction();
@@ -1120,6 +1139,7 @@ function matchShortcut(ev, typing){
   if (ev.key === "Delete" || ev.key === "Backspace") return "delete";
   if (ev.key === "Tab") return "addChild";
   if (ev.key === "Escape") return "escape";
+  if (!mod && key === "a") return "openShapeLibrary";
   if (!mod && key === "c") return "addConcept";
   if (!mod && key === "x") return "addText";
   if (!mod && key === "s") return "addStatus";
@@ -1191,6 +1211,10 @@ window.addEventListener("keydown", ev => {
   const keyTarget = ev.target && ev.target.nodeType === 1 ? ev.target : document.activeElement;
   const tag = keyTarget && keyTarget.tagName;
   const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  // Clicking a node leaves focus on the body; keyboard navigation can also
+  // focus the board directly. Elsewhere Tab and Space belong to the control.
+  const canvasKeys = keyTarget === board || keyTarget === document.body;
+  if (!canvasKeys && (ev.key === "Tab" || ev.key === " ")) return;
   if (!typing && ev.key === " "){
     ev.preventDefault();          // keep the page from scrolling while space-panning
     spaceHeld = true;
@@ -1209,6 +1233,7 @@ window.addEventListener("keydown", ev => {
   }
   const shortcut = matchShortcut(ev, typing);
   if (shortcut){
+    if (ev.key === "Tab" && shortcut === "addChild" && !commandHasSingleContentNode()) return;
     ev.preventDefault();
     runShortcut(shortcut, ev);
     return;

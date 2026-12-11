@@ -6,6 +6,7 @@ const inspTitle = document.getElementById("inspTitle");
 const inspectorPanel = document.getElementById("inspector");
 const inspectorResizer = document.getElementById("inspectorResizer");
 const inspectorSectionToggle = document.getElementById("inspectorSectionToggle");
+document.getElementById("btnCloseInspector").addEventListener("click", toggleInspector);
 let inspectorMount = inspBody;
 
 const INSPECTOR_WIDTH_KEY = "schematic.inspectorWidth";
@@ -68,6 +69,10 @@ function appendInspector(node){
 
 function focusTitleInput(){
   const n = singleSelectedNode();
+  if (n && compactWorkspace?.matches && inspectorPanel.hidden){
+    startInlineEditor("node", n.id);
+    return;
+  }
   if (n) openInspectorSection(n.type + ":basics");
   requestAnimationFrame(() => {
     const i = document.getElementById("titleInput");
@@ -75,6 +80,7 @@ function focusTitleInput(){
   });
 }
 function focusNoteInput(){
+  if (compactWorkspace?.matches && inspectorPanel.hidden) setCompactInspectorOpen(true);
   openInspectorSection("note:content");
   requestAnimationFrame(() => {
     const i = document.getElementById("noteContentInput");
@@ -82,6 +88,7 @@ function focusNoteInput(){
   });
 }
 function focusEdgeLabelInput(){
+  if (compactWorkspace?.matches && inspectorPanel.hidden) setCompactInspectorOpen(true);
   openInspectorSection("edge:label");
   requestAnimationFrame(() => {
     const i = document.getElementById("edgeLabelInput");
@@ -503,6 +510,10 @@ function renderNodeNotesField(n){
 
 function renderInspector(){
   updateInspectorVisibility();
+  renderInspectorContent();
+  if (sel && typeof applyOrganizationInspectorLockState === "function") applyOrganizationInspectorLockState();
+}
+function renderInspectorContent(){
   inspBody.innerHTML = "";
   document.getElementById("inspector")?.classList.remove("organization-locked");
   updateInspectorSectionToggle();
@@ -1123,7 +1134,6 @@ function renderInspector(){
       render();
     })], mkBtn("Delete edge", deleteSelection, "dangerbtn"), {inlineDanger:true});
   }
-  if (typeof applyOrganizationInspectorLockState === "function") applyOrganizationInspectorLockState();
 }
 
 function renderMultiInspector(){
@@ -1533,22 +1543,25 @@ function renderHelp(){
   eyebrow.className = "inspector-start-eyebrow";
   eyebrow.textContent = empty ? "NEW CANVAS" : "CANVAS";
   const title = document.createElement("h3");
-  title.textContent = empty ? "Start with the main idea" : "Keep building";
+  title.textContent = empty ? "Add your first shape" : "Keep building";
   const intro = document.createElement("p");
   intro.textContent = empty
-    ? "Create a central concept, name it, then add linked branches with Tab or the Add child action."
-    : "Select an item to inspect it, or add another idea without leaving the canvas.";
-  const primary = mkBtn(empty ? "Create central idea" : "Add concept",
-    () => executeCommand("addConcept", {source:"inspector-start"}), "primary");
-  primary.id = "inspectorStartConcept";
-  primary.setAttribute("aria-label", empty ? "Create a central concept node" : "Add a concept node");
+    ? "Choose a shape for your diagram, or start a mind map with a central idea."
+    : "Select an item to inspect it, or choose a shape to add at the center of your view.";
+  const primary = mkBtn("Add shape…",
+    event => executeCommand("openShapeLibrary", {source:"inspector-start", element:event.currentTarget}), "primary");
+  primary.id = "inspectorAddShape";
+  primary.setAttribute("aria-haspopup", "dialog");
+  primary.setAttribute("aria-controls", "shapeLibrary");
+  const idea = mkBtn(empty ? "Create central idea" : "Add concept",
+    () => executeCommand("addConcept", {source:"inspector-start"}));
+  idea.id = "inspectorStartConcept";
+  idea.setAttribute("aria-label", empty ? "Create a central concept node" : "Add a concept node");
   const actions = document.createElement("div");
   actions.className = "inspector-start-actions";
-  actions.appendChild(primary);
+  actions.append(primary, idea);
   actions.appendChild(mkBtn("Add text",
     () => executeCommand("addText", {source:"inspector-start"})));
-  actions.appendChild(mkBtn("Add note",
-    () => executeCommand("addNote", {source:"inspector-start"})));
   card.append(eyebrow, title, intro, actions);
   h.appendChild(card);
 

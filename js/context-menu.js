@@ -128,6 +128,7 @@ function ctxItem(parent, label, fn, opts = {}){
   }
   b.addEventListener("click", () => { hideCtx(); fn(); });
   parent.appendChild(b);
+  return b;
 }
 function ctxSep(parent){
   const d = document.createElement("div");
@@ -1011,22 +1012,18 @@ function edgeMenu(e, x, y){
 function canvasMenu(w, x, y){
   showCtx(x, y, m => {
     ctxHeader(m, "canvas", "Create, arrange, or view");
-    ctxGroup(m, "canvas:create", "Create", panel => {
-      ctxSubmenu(panel, "canvas:create:nodes", "Nodes and data", sub => {
-        ctxItem(sub, "Concept", () => addNodeCentered("concept", w), {kbd:"C", action:"add-concept"});
-        ctxItem(sub, "Status", () => addNodeCentered("status", w), {kbd:"S", action:"add-status"});
-        ctxItem(sub, "Table", () => addNodeCentered("table", w), {kbd:"T", action:"add-table"});
-        ctxItem(sub, "To-do list", () => addNodeCentered("todo", w), {kbd:"D", action:"add-todo"});
-      });
-      ctxSubmenu(panel, "canvas:create:text", "Text and notes", sub => {
-        ctxItem(sub, "Plain text", () => addNodeCentered("text", w), {kbd:"X", action:"add-text"});
-        ctxItem(sub, "Rich note", () => addNodeCentered("note", w), {kbd:"N", action:"add-note"});
-      });
-      ctxSubmenu(panel, "canvas:create:containers", "Containers", sub => {
-        ctxItem(sub, "Frame", () => addNodeCentered("frame", w), {action:"add-frame"});
-        ctxItem(sub, "Horizontal swimlane", () => addNodeCentered("swimlane", w, {orientation:"horizontal"}), {action:"add-horizontal-lane"});
-        ctxItem(sub, "Vertical swimlane", () => addNodeCentered("swimlane", w, {orientation:"vertical"}), {action:"add-vertical-lane"});
-      });
+    const opener = ctxItem(m, "Add shape…", () =>
+      executeCommand("openShapeLibrary", {point:w, anchor:{x,y}, source:"canvas-context"}),
+      {action:"add-shape"});
+    opener.classList.add("ctx-add-shape");
+    opener.setAttribute("aria-haspopup", "dialog");
+    opener.setAttribute("aria-controls", "shapeLibrary");
+    ctxGroup(m, "canvas:create", "Quick add", panel => {
+      for (const itemId of ["process","decision","text","note","status","table"]){
+        const item = SHAPE_LIBRARY_ITEMS.find(entry => entry.id === itemId);
+        ctxItem(panel, item.label, () => executeCommand("insertLibraryItem", {itemId, point:w, source:"canvas-context"}),
+          {action:"add-" + (itemId === "process" ? "concept" : itemId)});
+      }
     });
     ctxGroup(m, "canvas:layout", "Layout", panel => {
       ctxItem(panel, "Tree layout", () => executeCommand("layoutTree"), {action:"layout-tree"});
@@ -1083,7 +1080,39 @@ function canvasMenu(w, x, y){
     if (typeof buildRoutingCanvasContext === "function")
       buildRoutingCanvasContext(m);
   });
+  ctxMenu.querySelector(".ctx-add-shape").focus({preventScroll:true});
 }
+
+ctxMenu.addEventListener("keydown", event => {
+  if (!ctxMenu.querySelector(".ctx-add-shape")) return;
+  // While a canvas menu has keyboard focus, its keys must not edit the diagram.
+  event.stopPropagation();
+  if (event.key === "Tab"){
+    hideCtx();
+    board.focus({preventScroll:true});
+    return; // Let the browser advance from the canvas in the requested direction.
+  }
+  if (event.key === "Escape"){
+    event.preventDefault();
+    hideCtx();
+    board.focus({preventScroll:true});
+    return;
+  }
+  if (!["ArrowDown","ArrowUp","Home","End"].includes(event.key)) return;
+  if (event.target.tagName !== "SUMMARY" && event.target.getAttribute("role") !== "menuitem") return;
+  const items = [...ctxMenu.querySelectorAll("button:not(:disabled),summary")].filter(item => {
+    for (let details = item.closest("details"); details; details = details.parentElement.closest("details")){
+      if (!details.open && item !== details.firstElementChild) return false;
+    }
+    return true;
+  });
+  const index = items.indexOf(event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
+    (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+  items[next].focus();
+});
 
 board.addEventListener("contextmenu", ev => {
   ev.preventDefault();

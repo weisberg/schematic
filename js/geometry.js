@@ -960,6 +960,7 @@ function rayPolygonBoundary(r, ref, points){
   return best ? {x:best.x, y:best.y} : {x:ref.x, y:ref.y};
 }
 /* Non-rectangular concept anchors sit on the rendered shape, not its bounding box. */
+function manualInputRise(height){ return Math.min(14, height/3); }
 function conceptBoundaryPoint(n, r, ref, shape = visualNodeShape(n)){
   if (!CUSTOM_BOUNDARY_CONCEPT_SHAPES.has(shape)) return { x:ref.x, y:ref.y };
   const dx = ref.x - r.cx, dy = ref.y - r.cy;
@@ -971,6 +972,11 @@ function conceptBoundaryPoint(n, r, ref, shape = visualNodeShape(n)){
   if (shape === "triangle")
     return rayPolygonBoundary(r, ref, [
       {x:r.cx, y:r.y}, {x:r.x+r.w, y:r.y+r.h}, {x:r.x, y:r.y+r.h}
+    ]);
+  if (shape === "manualInput")
+    return rayPolygonBoundary(r, ref, [
+      {x:r.x, y:r.y + manualInputRise(r.h)}, {x:r.x+r.w, y:r.y},
+      {x:r.x+r.w, y:r.y+r.h}, {x:r.x, y:r.y+r.h}
     ]);
   const scale = 1 / (Math.abs(dx) / (r.w/2) + Math.abs(dy) / (r.h/2));
   return { x:r.cx + dx * scale, y:r.cy + dy * scale };
@@ -999,8 +1005,6 @@ function conceptHorizontalBoundsAtY(n, r, y){
   }
   if (shape === "data")
     return {left:r.x + 18*(1-localY/r.h), right:r.x+r.w - 18*localY/r.h};
-  if (shape === "manualInput")
-    return {left:r.x + 20*(1-localY/r.h), right:r.x+r.w - 14*localY/r.h};
   return {left:r.x, right:r.x+r.w};
 }
 function nodePortPoints(n, r = nodeRect(n)){
@@ -1043,7 +1047,11 @@ function anchorPointsForNode(n, r = nodeRect(n), shape = visualNodeShape(n)){
     pts.hl = {x:r.x, y:titleY};
     pts.hr = {x:r.x+r.w, y:titleY};
   }
-  if (CUSTOM_BOUNDARY_CONCEPT_SHAPES.has(shape))
+  if (shape === "manualInput"){
+    const rise = manualInputRise(r.h);
+    pts.tl.y += rise;
+    pts.tc.y += rise/2;
+  } else if (CUSTOM_BOUNDARY_CONCEPT_SHAPES.has(shape))
     for (const key of PERIMETER_ANCHORS) pts[key] = conceptBoundaryPoint(n, r, pts[key], shape);
   const ports = nodePortPoints(n, r);
   if (ports){

@@ -999,8 +999,8 @@ function drawStandardShape(g, shape, r, attrs, dataAttr = "data-node-shape"){
                 "stroke-linejoin":"round", "pointer-events":"none", "data-document-fold":"1"}, g);
     return outline;
   }
-  /* Manual input: the sloped leading edge is the conventional flowchart symbol. */
-  return el("path", {d:`M 20 0 H ${r.w} L ${r.w-14} ${r.h} H 0 Z`, ...common}, g);
+  /* A rising top edge distinguishes manual input from the data parallelogram. */
+  return el("path", {d:`M 0 ${manualInputRise(r.h)} L ${r.w} 0 V ${r.h} H 0 Z`, ...common}, g);
 }
 function drawConceptShape(g, n, r, attrs){
   return drawStandardShape(g, conceptShape(n), r, attrs);

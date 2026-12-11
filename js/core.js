@@ -54,7 +54,7 @@ const FLOWCHART_SHAPE_SET = new Set(FLOWCHART_SHAPES.map(([id]) => id));
 const TEXT_BOX_SHAPES = [["none", "No box (text only)"], ...FLOWCHART_SHAPES];
 const TEXT_BOX_SHAPE_SET = new Set(TEXT_BOX_SHAPES.map(([id]) => id));
 const WRAPPED_CONCEPT_SHAPES = new Set(["triangle", "circle", "square"]);
-const CUSTOM_BOUNDARY_CONCEPT_SHAPES = new Set(["decision", "triangle", "circle"]);
+const CUSTOM_BOUNDARY_CONCEPT_SHAPES = new Set(["decision", "triangle", "circle", "manualInput"]);
 const EDGE_RELATIONSHIPS = [
   ["Contains", "Parent-child structure"],
   ["Depends on", "Execution dependency"],
@@ -99,7 +99,7 @@ const SWIMLANE_DEFAULT = {
   vertical:{ w:220, h:480, titleSize:48 }
 };
 const TODO_COLOR_DEFAULT = "#E9E2F8";
-const APP_VERSION = "v1.50.0";
+const APP_VERSION = "v1.51.0";
 const DEFAULT_GRID_SIZE = 24;
 const GRID_SNAP = DEFAULT_GRID_SIZE;   // legacy/default spacing; editing settings may override it
 const ALIGN_GUIDE_SCREEN_THRESHOLD = 6;
@@ -404,12 +404,28 @@ function loadInspectorPref(){
   try { return localStorage.getItem(INSPECTOR_KEY) !== "0"; } catch { return true; }
 }
 let inspectorPinned = loadInspectorPref();
+const compactWorkspace = window.matchMedia?.("(max-width: 760px)");
+let compactInspectorOpen = false;
+function inspectorToggleActive(){
+  return compactWorkspace?.matches ? compactInspectorOpen : inspectorPinned;
+}
 function updateInspectorVisibility(){
   const aside = document.getElementById("inspector");
-  if (aside) aside.hidden = !inspectorPinned && !sel;
+  if (aside) aside.hidden = compactWorkspace?.matches ? !compactInspectorOpen : !inspectorPinned && !sel;
   if (typeof updateCommandStates === "function") updateCommandStates();
 }
+function setCompactInspectorOpen(open){
+  compactInspectorOpen = open;
+  if (open && objectExplorerOpen()) setObjectExplorerOpen(false, {persist:false, announce:false});
+  updateInspectorVisibility();
+}
 function toggleInspector(){
+  if (compactWorkspace?.matches){
+    setCompactInspectorOpen(!compactInspectorOpen);
+    document.getElementById(compactInspectorOpen ? "btnCloseInspector" : "btnInspector")?.focus();
+    announce(compactInspectorOpen ? "Inspector opened" : "Inspector closed");
+    return;
+  }
   inspectorPinned = !inspectorPinned;
   if (RECOVERY){ try { localStorage.setItem(INSPECTOR_KEY, inspectorPinned ? "1" : "0"); } catch {} }
   updateInspectorVisibility();
@@ -652,6 +668,7 @@ function nodeContainsPoint(n, r, point){
   const shape = visualNodeShape(n);
   if (!shape || shape === "none") return true;
   const x = point.x - r.x, y = point.y - r.y;
+  if (shape === "manualInput") return y >= manualInputRise(r.h) * (1 - x/r.w);
   if (shape === "circle"){
     const dx = (x - r.w/2) / (r.w/2), dy = (y - r.h/2) / (r.h/2);
     return dx*dx + dy*dy <= 1;
@@ -713,7 +730,11 @@ function pushHistory(coalesceKey){
   if (typeof historyBeginTransaction === "function") historyBeginTransaction(coalesceKey);
   if (coalesceKey != null){
     const now = Date.now();
-    if (coalesce.key === coalesceKey && now - coalesce.t < 1000){ coalesce.t = now; return; }
+    if (coalesce.key === coalesceKey && now - coalesce.t < 1000){
+      coalesce.t = now;
+      setDocDirty(true);
+      return;
+    }
     coalesce = { key: coalesceKey, t: now };
   } else {
     coalesce = { key:null, t:0 };
@@ -1116,6 +1137,7 @@ function applyDocument(d, opts = {}){
       name:opts.historyName || doc.name
     });
   if (opts.resetHistory !== false){
+    coalesce = {key:null, t:0};
     undoStack.length = 0;
     redoStack.length = 0;
     syncHistoryButtons();
@@ -1126,14 +1148,17 @@ function applyDocument(d, opts = {}){
 }
 function importDocText(text, opts = {}){
   const parsed = JSON.parse(text);
+  // Finalize the outgoing diagram's pending edit while its model is active.
+  if (typeof historyFinalizePendingTransaction === "function") historyFinalizePendingTransaction();
   applyDocument(parsed, {
     resetHistory: opts.resetHistory !== false,
     preserveVersionHistory:opts.preserveVersionHistory === true,
     historyOrigin:opts.historyOrigin || "imported",
     historyName:opts.name
   });
-  if (opts.name) doc.name = opts.name;
-  doc.handle = opts.handle || null;
+  // Pending file operations belong to the document that initiated them.
+  doc = {name:opts.name || doc.name, handle:opts.handle || null, dirty:false};
+  if (!doc.handle) setAutoSave(false);
   setDocDirty(Boolean(opts.dirty));
   return true;
 }
@@ -1181,7 +1206,9 @@ async function setAutoSave(on){
     updateAutoSaveControl();
     return;
   }
+  const current = doc;
   if (!doc.handle) await saveAsDoc();   // pick the file to keep saving into
+  if (current !== doc) return;
   autoSave = !!doc.handle;
   updateAutoSaveControl();
   if (autoSave && doc.dirty) scheduleAutoSave();
@@ -1227,7 +1254,7 @@ function syncAriaLabels(){
    selection commands appear only when relevant, and a persisted hidden state
    gives the canvas back the ribbon's vertical space when requested. */
 const RIBBON_COLLAPSED_KEY = "schematic.ribbonCollapsed";
-let activeRibbonTab = "home";
+let activeRibbonTab = "insert";
 let ribbonCollapsed = (() => {
   if (!RECOVERY) return false;
   try { return localStorage.getItem(RIBBON_COLLAPSED_KEY) === "1"; } catch { return false; }
@@ -1243,7 +1270,23 @@ function ribbonTabAvailable(id){
   return !!tab && !tab.hidden && !tab.disabled;
 }
 function closeRibbonOverflow(){
-  document.querySelectorAll("#appRibbon .ribbon-overflow[open]").forEach(details => { details.open = false; });
+  document.querySelectorAll("#appRibbon .ribbon-panel > details[open]").forEach(details => { details.open = false; });
+}
+/* Menus float outside the horizontally scrollable command strip. Keep each
+   menu aligned to its trigger while the strip scrolls or the viewport changes. */
+function positionRibbonMenu(details){
+  const trigger = details.querySelector(":scope > summary");
+  const menu = trigger?.nextElementSibling;
+  if (!menu) return;
+  const anchor = trigger.getBoundingClientRect();
+  if (!anchor.width || anchor.right <= 0 || anchor.left >= window.innerWidth){
+    details.open = false;
+    return;
+  }
+  const width = menu.offsetWidth;
+  const left = details.classList.contains("ribbon-overflow") ? anchor.right - width : anchor.left;
+  menu.style.setProperty("--menu-left", Math.max(4, Math.min(left, window.innerWidth - width - 4)) + "px");
+  menu.style.setProperty("--menu-top", Math.round(anchor.bottom + 4) + "px");
 }
 function ribbonElementVisible(element){
   if (!element || element.hidden || element.closest("[hidden]")) return false;
@@ -1333,7 +1376,9 @@ function setupRibbon(){
         ev.preventDefault();
         activateRibbonTab(tab.dataset.ribbonTab);
         const panel = ribbonPanels().find(candidate => !candidate.hidden);
-        const command = panel && panel.querySelector("button:not(:disabled), summary");
+        const command = panel && [...panel.querySelectorAll("button:not(:disabled),summary")]
+          .find(element => ribbonElementVisible(element) &&
+            (!element.closest("details:not([open])") || element.tagName === "SUMMARY"));
         if (command) command.focus();
         return;
       }
@@ -1342,6 +1387,18 @@ function setupRibbon(){
       activateRibbonTab(next.dataset.ribbonTab, {focus:true});
     });
   }
+  const openMenuSelector = ".ribbon-panel > details[open]";
+  const repositionMenus = () => ribbon.querySelectorAll(openMenuSelector).forEach(positionRibbonMenu);
+  ribbon.addEventListener("toggle", ev => {
+    if (ev.target.matches(openMenuSelector)) positionRibbonMenu(ev.target);
+  }, true);
+  ribbon.addEventListener("scroll", ev => {
+    if (ev.target.matches(".ribbon-panel")) repositionMenus();
+  }, true);
+  window.addEventListener("resize", repositionMenus);
+  document.addEventListener("pointerdown", ev => {
+    if (!ev.target.closest("#appRibbon details")) closeRibbonOverflow();
+  });
   for (const overflow of document.querySelectorAll("#appRibbon .ribbon-overflow")){
     const summary = overflow.querySelector(":scope > summary");
     if (!summary) continue;
@@ -1362,7 +1419,7 @@ function setupRibbon(){
   }
   ribbon.addEventListener("keydown", ev => {
     if (ev.target.closest("[role=tab]")) return;
-    const details = ev.target.closest(".ribbon-overflow");
+    const details = ev.target.closest(".ribbon-panel > details");
     if (ev.key === "Escape"){
       ev.preventDefault();
       ev.stopPropagation();
