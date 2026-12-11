@@ -232,6 +232,8 @@ function createSchematicDebugApi(){
     pinchTransform,
     perfSeed,
     layoutMindMapTree,
+    addKpiRoot, createKpiExample, addTreeChild, addTreeSibling, toggleTreeBranch, arrangeDriverTree,
+    treeChildren, treeParent, treeHiddenNodeIds, moveTreeTargets, moveTreeBranch, normalizeKpi,
     layoutSchemaTables,
     conceptTreeScope,
     schemaDagEdges,

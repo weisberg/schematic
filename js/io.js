@@ -7,7 +7,7 @@ const EDITING_ARTIFACT_SELECTOR = [
   "[data-distribute-guide-y]", "[data-text-selection]",
   "[data-frame-selection]", "[data-manual-guide]", "[data-layout-preview]",
   "[data-lasso-preview]", "[data-route-waypoint]", "[data-route-preview-before]",
-  "[data-route-preview-after]"
+  "[data-route-preview-after]", "[data-driver-action]"
 ].join(", ");
 function removeEditingArtifacts(root){
   root.querySelectorAll(EDITING_ARTIFACT_SELECTOR).forEach(element => element.remove());
@@ -605,10 +605,19 @@ function generateMermaid(){
 }
 function generateMarkdownOutline(){
   const outlineRoots = state.nodes.filter(n => n.type === "concept" || n.type === "todo" || n.type === "note");
-  const incoming = new Set(state.edges.filter(e => e.kind === "link").map(e => e.to));
+  const tree = driverTreeIndex();
+  const members = new Set([...tree.parents.keys(), ...tree.children.keys(),
+    ...outlineRoots.filter(isKpiCard).map(n => n.id)]);
+  const incoming = new Set(tree.parents.keys()), legacyChildren = new Map();
+  for (const e of state.edges){
+    if (e.kind !== "link" || members.has(e.from) || members.has(e.to)) continue;
+    incoming.add(e.to);
+    if (!legacyChildren.has(e.from)) legacyChildren.set(e.from,[]);
+    const child = nodeById(e.to);
+    if (child) legacyChildren.get(e.from).push(child);
+  }
+  for (const kids of legacyChildren.values()) kids.sort((a,b) => a.y-b.y);
   const roots = outlineRoots.filter(n => !incoming.has(n.id)).sort((a, b) => a.y - b.y || a.x - b.x);
-  const childEdges = id => state.edges.filter(e => e.kind === "link" && e.from === id)
-    .sort((a, b) => (nodeById(a.to)?.y || 0) - (nodeById(b.to)?.y || 0));
   const lines = [];
   function walk(id, depth, seen){
     const n = nodeById(id);
@@ -627,11 +636,14 @@ function generateMarkdownOutline(){
       for (const it of n.items) lines.push(`${indent}  - [${it.done ? "x" : " "}] ${it.text || ""}`);
     }
     else {
-      lines.push(`${indent}- ${n.title || "(untitled)"}`);
+      const metric = isKpiCard(n) ? [n.kpi.value,
+        n.kpi.change == null ? "" : kpiChangeLabel(n.kpi.change)].filter(Boolean).join(" · ") : "";
+      lines.push(`${indent}- ${n.title || "(untitled)"}${metric ? ": " + metric : ""}`);
       if (n.notes) lines.push(`${indent}  > ${n.notes}`);
     }
     const nextSeen = new Set(seen); nextSeen.add(id);
-    for (const e of childEdges(id)) walk(e.to, depth + 1, nextSeen);
+    for (const child of tree.children.get(id) || legacyChildren.get(id) || [])
+      walk(child.id, depth + 1, nextSeen);
   }
   for (const root of roots) walk(root.id, 0, new Set());
   return lines.join("\n") || "- (empty)";

@@ -119,7 +119,7 @@ function looseHit(w, tol = 16){
   const hit = hitTest(w);
   if (hit) return hit;
   const hidden = typeof hiddenCanvasNodeIds === "function"
-    ? hiddenCanvasNodeIds() : collapsedFrameHiddenNodeIds();
+    ? hiddenCanvasNodeIds() : collapsedCanvasHiddenNodeIds();
   for (let i = state.nodes.length - 1; i >= 0; i--){
     const n = state.nodes[i];
     if (isStructuralNode(n) || hidden.has(n.id)) continue;
@@ -473,8 +473,30 @@ function beginAltDuplicateDrag(activeDrag){
   return true;
 }
 
+function activateDriverControl(control){
+  const node = nodeById(control.dataset.driverNode);
+  const command = {add:"addTreeChild", toggle:"toggleTreeBranch", edit:"editKpiCard"}[control.dataset.driverAction];
+  if (!isKpiCard(node) || !command || !organizationCanMutateObject(node)) return;
+  closeInlineEditor(true);
+  if (singleSelectedNode()?.id !== node.id){ setSelection("node",node.id); render(); }
+  executeCommand(command, {source:"canvas"});
+}
+board.addEventListener("click", ev => {
+  const control = ev.target.closest("[data-driver-action]");
+  if (control){ ev.stopPropagation(); activateDriverControl(control); }
+});
+board.addEventListener("keydown", ev => {
+  const control = ev.target.closest("[data-driver-action]");
+  if (!control || (ev.key !== "Enter" && ev.key !== " ")) return;
+  ev.preventDefault();
+  const {driverNode,driverAction} = control.dataset;
+  activateDriverControl(control);
+  if (driverAction === "toggle")
+    board.querySelector(`[data-driver-node="${CSS.escape(driverNode)}"][data-driver-action="toggle"]`)?.focus();
+});
 board.addEventListener("pointerdown", ev => {
   if (ev.button === 2) return;
+  if (ev.target.closest("[data-driver-action]")) { ev.preventDefault(); return; }
   ev.preventDefault();                       // stop native text-selection drags
   closeInlineEditor(false);
   closeInlineStatusPicker();
@@ -1168,7 +1190,7 @@ function runShortcut(id, ev){
     return executeCommand(id, {source:"shortcut", event:ev});
 }
 function cycleNodeSelection(reverse = false){
-  const hidden = collapsedFrameHiddenNodeIds();
+  const hidden = collapsedCanvasHiddenNodeIds();
   const nodes = state.nodes.filter(n => !isStructuralNode(n) && !hidden.has(n.id));
   if (!nodes.length) return;
   const current = firstSelectionId("node");
@@ -1225,7 +1247,7 @@ window.addEventListener("keydown", ev => {
     cycleNodeSelection(ev.shiftKey);
     return;
   }
-  if (!typing && document.activeElement === board && ev.key === "Enter"){
+  if (!typing && document.activeElement === board && ev.key === "Enter" && !ev.altKey && !ev.ctrlKey && !ev.metaKey){
     ev.preventDefault();
     const node = singleSelectedNode();
     if (node) startInlineEditor("node", node.id);
@@ -1323,6 +1345,11 @@ function inlineEditorBox(kind, id, rowId){
       const mainX = layout.side === "left" ? r.x + layout.bandW : r.x;
       return inlineNodeOverlayBox(n,mainX+6,r.y+5,layout.mainW-12,r.h-10,
         Math.max(12,statusNodeFont(n)*view.k),80,36);
+    }
+    if (isKpiCard(n)){
+      const layout = kpiCardLayout(n);
+      return inlineNodeOverlayBox(n,r.x+layout.pad-3,r.y+2,r.w-layout.pad-32,
+        layout.titleY+(layout.lines.length-1)*layout.titleStep+4,Math.max(11,layout.titleSize*view.k),88,24);
     }
     if (n.type === "concept"){
       return inlineNodeOverlayBox(n,r.x+12,r.y+8,r.w-24,r.h-16,

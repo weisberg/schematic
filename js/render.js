@@ -66,7 +66,7 @@ function render(){
   nodeLayer.innerHTML = "";
   guideLayer.innerHTML = "";
   draftLayer.innerHTML = "";
-  const hidden = collapsedFrameHiddenNodeIds();
+  const hidden = collapsedCanvasHiddenNodeIds();
   const organizationHidden = typeof organizationalHiddenNodeIds === "function"
     ? organizationalHiddenNodeIds() : new Set();
   const formattingHidden = typeof conditionalLensHiddenNodeIds === "function"
@@ -126,7 +126,7 @@ function render(){
 function fastDragRender(ids){
   renderStats.fast++;
   const moved = new Set(ids);
-  const hidden = collapsedFrameHiddenNodeIds();
+  const hidden = collapsedCanvasHiddenNodeIds();
   const formattingHidden = typeof conditionalLensHiddenNodeIds === "function"
     ? conditionalLensHiddenNodeIds() : new Set();
   for (const id of formattingHidden) hidden.add(id);
@@ -270,7 +270,7 @@ function collapsedFrameCenterAnchor(frame, toward){
 function edgeEndpoints(e, hidden = null, proxies = null){
   const a = nodeById(e.from), b = nodeById(e.to);
   if (!a || !b) return null;
-  if (hidden == null) hidden = collapsedFrameHiddenNodeIds();
+  if (hidden == null) hidden = collapsedCanvasHiddenNodeIds();
   if (proxies == null) proxies = collapsedFrameProxyMap(hidden);
   const proxyAId = hidden.has(a.id) ? proxies.get(a.id) : null;
   const proxyBId = hidden.has(b.id) ? proxies.get(b.id) : null;
@@ -1252,7 +1252,9 @@ function drawNode(n){
   const g = el("g", {"data-node": n.id, transform:nodeSvgTransform(n, r), cursor:"grab",
     ...(typeof organizationRenderAttributes === "function" ? organizationRenderAttributes(n) : {})}, nodeLayer);
 
-  if (n.type === "concept"){
+  if (isKpiCard(n)){
+    drawKpiCard(g,n,selected,t);
+  } else if (n.type === "concept"){
     const fs = conceptFont(n);
     const fc = n.fontColor || autoInk(n.color || conceptColors()[0], t);
     const shape = conceptShape(n);
@@ -1469,6 +1471,7 @@ function drawNode(n){
   const anchorPts = anchorPointsForNode(n, { x:0, y:0, w:r.w, h:r.h, cx:r.w/2, cy:r.h/2 });
   const cleanText = n.type === "text" && textBoxShape(n) === "none";
   for (const key of nodeAnchorKeys(n)){
+    if (isKpiCard(n) && key === "mr") continue; // This side hosts the add-driver button.
     if (nodePortsEnabled(n) && (key === "ml" || key === "mr")) continue;
     const p = anchorPts[key];
     const tableTitle = key === "hl" || key === "hr";
@@ -1493,6 +1496,7 @@ function drawNode(n){
                     "stroke-width":1.4}, hg);
     }
   }
+  if (isKpiCard(n)) drawKpiControls(g,n,r,t);
   preserveReadableNodeText(g, n);
   if (typeof formattingDecorateGroup === "function")
     formattingDecorateGroup(g,n);

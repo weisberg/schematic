@@ -33,6 +33,7 @@ const SEARCH_DEFAULT_QUERY = Object.freeze({
 
 const SEARCH_TYPE_LABELS = Object.freeze({
   concept:"Concept",
+  kpi:"KPI card",
   text:"Plain text",
   status:"Status node",
   note:"Rich note",
@@ -46,6 +47,7 @@ const SEARCH_TYPE_LABELS = Object.freeze({
 const SEARCH_PROPERTY_LABELS = Object.freeze({
   title:"Title",
   body:"Body text",
+  metric:"KPI metric",
   field:"Table field",
   item:"To-do item",
   status:"Status",
@@ -204,6 +206,7 @@ function searchNodeRecords(node, context){
     ownerKind:"node",
     ownerId:node.id,
     objectType:node.type || "concept",
+    kpiCard:isKpiCard(node),
     objectLabel:node.title || searchTypeLabel(node.type),
     bounds:{x:bounds.x, y:bounds.y, w:bounds.w, h:bounds.h},
     ...context
@@ -217,6 +220,11 @@ function searchNodeRecords(node, context){
   searchAddRecord(records, base, "Notes", "body", node.notes, {
     qualifier:"notes", replaceable:true, path:{kind:"owner", prop:"notes"}
   });
+  if (base.kpiCard){
+    searchAddRecord(records,base,"KPI value","metric",node.kpi.value,{semantic:true});
+    if (node.kpi.change != null)
+      searchAddRecord(records,base,"KPI change","metric",kpiChangeLabel(node.kpi.change).replace("−","-"),{semantic:true});
+  }
   if (node.type === "note")
     searchAddRecord(records, base, "Note content", "body", node.content, {
       qualifier:"content", replaceable:true, path:{kind:"owner", prop:"content"}
@@ -440,6 +448,8 @@ function markSearchIndexDirty(){
 function searchScopeContextResolver(scope, containers){
   let collapsedHidden = null;
   const contextById = new Map();
+  const treeHidden = scope.nodes.some(n => n.branchCollapsed === true)
+    ? treeHiddenNodeIds(driverTreeIndex(scope.nodes,scope.edges),scope.nodes) : new Set();
   const collapsedHiddenIds = () => {
     if (collapsedHidden) return collapsedHidden;
     collapsedHidden = new Set();
@@ -467,10 +477,11 @@ function searchScopeContextResolver(scope, containers){
       context.hidden = node.hidden === true || collapsedHiddenIds().has(node.id);
       context.locked = node.locked === true;
     }
+    if (treeHidden.has(node.id)) context.hidden = context.collapsed = true;
     contextById.set(node.id,context);
     return context;
   };
-  return {contextById,resolve};
+  return {contextById,resolve,treeHidden};
 }
 
 function refreshSearchIndex(force = false){
@@ -494,6 +505,7 @@ function refreshSearchIndex(force = false){
     const hierarchySignature = JSON.stringify({
       pageId:scope.pageId,
       pageName:scope.pageName,
+      foldedDescendants:[...contextResolver.treeHidden],
       active:scope.pageId === state.activePageId,
       containers:containers.map(container => ({
         id:container.id,title:container.title,x:container.x,y:container.y,
@@ -531,7 +543,8 @@ function refreshSearchIndex(force = false){
       contextResolver.resolve(to);
       const context=searchEdgeContext(edge,contextResolver.contextById,scope);
       if(scope.pageId!==state.activePageId){
-        context.hidden=edge.hidden===true;
+        context.hidden=edge.hidden===true || !!contextResolver.contextById.get(edge.from)?.hidden ||
+          !!contextResolver.contextById.get(edge.to)?.hidden;
         context.locked=edge.locked===true;
       }
       searchOwnerRecords.set(key,searchEdgeRecords(edge,context,nodesById));
@@ -694,7 +707,7 @@ function querySearchIndex(rawQuery = {}){
       const key = searchOwnerKey(record.ownerKind, record.ownerId);
       if ((scopedIds && !scopedIds.has(key)) || (discoveryIds && !discoveryIds.has(key))) continue;
     }
-    if (query.type !== "all" && record.objectType !== query.type) continue;
+    if (query.type === "kpi" ? !record.kpiCard : query.type !== "all" && record.objectType !== query.type) continue;
     if (query.property !== "all" && record.propertyGroup !== query.property) continue;
     if (query.status !== "all" && record.status !== query.status) continue;
     if (query.relationship !== "all" && record.relationshipType !== query.relationship) continue;
@@ -796,7 +809,7 @@ function searchRenderResults(){
     button.dataset.searchIndex = String(index);
     const header = document.createElement("span");
     header.className = "search-result-head";
-    const type = searchSetText(document.createElement("span"), searchTypeLabel(result.objectType));
+    const type = searchSetText(document.createElement("span"), searchTypeLabel(result.kpiCard ? "kpi" : result.objectType));
     type.className = "search-result-type";
     const title = searchSetText(document.createElement("strong"), result.objectLabel || result.ownerId);
     header.append(type, title);
@@ -911,6 +924,28 @@ function searchMarkCanvasResult(result){
   if (element) element.classList.add("search-hit-active");
 }
 
+function searchRevealTreeResult(result){
+  if (!state.nodes.some(n => n.branchCollapsed === true)) return true;
+  const edge = result.ownerKind === "edge" && edgeById(result.ownerId);
+  const nodes = edge ? [nodeById(edge.from),nodeById(edge.to)] : [nodeById(result.ownerId)];
+  const index = driverTreeIndex(), folded = new Set(), roots = new Set();
+  for (const node of nodes){
+    for (let parent = treeParent(node,index); parent; parent = treeParent(parent,index)){
+      if (parent.branchCollapsed !== true) continue;
+      folded.add(parent);
+      roots.add(driverTreeRoot(parent,index));
+    }
+  }
+  if (!folded.size) return true;
+  for (const node of folded) if (!organizationCanMutateObject(node)) return false;
+  const label = folded.size === 1 ? "its collapsed branch" : `its ${folded.size} collapsed branches`;
+  if (!confirm(`Expand ${label} to reveal "${result.objectLabel}"?`)) return false;
+  pushHistory();
+  for (const node of folded) delete node.branchCollapsed;
+  for (const root of roots) applyDriverTreePlacement(driverTreePlacement(root,index));
+  refreshSearchIndex(true);
+  return true;
+}
 function activateSearchResult(index, opts = {}){
   const result = searchResults[index];
   if (!result) return false;
@@ -937,6 +972,7 @@ function activateSearchResult(index, opts = {}){
       refreshSearchIndex(true);
     }
   }
+  if (!searchRevealTreeResult(result)) return false;
   searchActiveIndex = index;
   if (result.ownerKind === "node"){
     setSelection("node", result.ownerId);
@@ -1227,6 +1263,7 @@ function ensureSearchPanel(){
       <label>Object<select id="searchType">
         <option value="all">All objects</option>
         <option value="concept">Concepts</option>
+        <option value="kpi">KPI cards</option>
         <option value="text">Plain text</option>
         <option value="status">Status nodes</option>
         <option value="note">Rich notes</option>
@@ -1240,6 +1277,7 @@ function ensureSearchPanel(){
         <option value="all">All properties</option>
         <option value="title">Titles</option>
         <option value="body">Body text</option>
+        <option value="metric">KPI metrics</option>
         <option value="field">Table fields</option>
         <option value="item">To-do items</option>
         <option value="status">Statuses</option>

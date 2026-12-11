@@ -73,7 +73,7 @@ function focusTitleInput(){
     startInlineEditor("node", n.id);
     return;
   }
-  if (n) openInspectorSection(n.type + ":basics");
+  if (n) openInspectorSection(isKpiCard(n) ? "kpi:basics" : n.type + ":basics");
   requestAnimationFrame(() => {
     const i = document.getElementById("titleInput");
     if (i){ i.focus(); i.select(); }
@@ -327,6 +327,229 @@ function renderNodeTitleField(n){
     return i;
   });
 }
+function editKpiCard(n = singleSelectedNode()){
+  if (!isKpiCard(n) || !organizationCanMutateObject(n)) return false;
+  if (singleSelectedNode()?.id !== n.id){
+    setSelection("node", n.id);
+    render();
+  }
+  if (compactWorkspace?.matches) setCompactInspectorOpen(true);
+  openInspectorSection("kpi:basics");
+  requestAnimationFrame(() => {
+    if (singleSelectedNode()?.id !== n.id) return;
+    const input = document.getElementById("kpiValueInput");
+    if (input){ input.focus(); input.select(); }
+  });
+  return true;
+}
+
+// A partial number (e.g. "-") is part of normal typing. Validate the draft as
+// it changes, but replace saved numeric data only when a valid edit is committed.
+function kpiInspectorNumber(text){
+  const token = text.replace(/^−/, "-");
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(token)) return NaN;
+  return Number(token);
+}
+function kpiNumericField({id, label, text, placeholder, help, multiline, parse, save}){
+  const input = document.createElement(multiline ? "textarea" : "input");
+  if (multiline) input.rows = 2;
+  else { input.type = "text"; input.inputMode = "decimal"; }
+  input.id = id;
+  input.value = text;
+  input.placeholder = placeholder;
+  input.setAttribute("aria-label", label);
+  const hint = document.createElement("div");
+  hint.className = "helper";
+  hint.id = id + "Help";
+  hint.textContent = help;
+  hint.setAttribute("aria-live", "polite");
+  input.setAttribute("aria-describedby", hint.id);
+  const validate = () => {
+    const result = parse(input.value.trim());
+    input.setCustomValidity(result.error || "");
+    input.setAttribute("aria-invalid", String(!!result.error));
+    const message = result.error || help;
+    if (hint.textContent !== message) hint.textContent = message;
+    return result;
+  };
+  input.addEventListener("input", validate);
+  input.addEventListener("change", () => {
+    const result = validate();
+    if (!result.error) save(result.value);
+  });
+  input.addEventListener("keydown", ev => {
+    if (ev.key === "Enter" && (!multiline || ev.metaKey || ev.ctrlKey)){
+      ev.preventDefault();
+      if (input.reportValidity()) input.blur();
+    }
+  });
+  frow(label, () => input);
+  appendInspector(hint);
+}
+function renderKpiInspector(n){
+  const metric = normalizeKpi(n.kpi);
+  const update = (key, value) => {
+    if (!organizationCanMutateObject(n)) return;
+    const before = n.kpi[key];
+    if (before === value || (Array.isArray(value) && Array.isArray(before) &&
+        value.length === before.length && value.every((v,i) => v === before[i]))) return;
+    pushHistory(key === "value" ? "kpi-value:"+n.id : undefined);
+    n.kpi[key] = value;
+    drawOnly();
+  };
+  inspectorSection("kpi:basics", "Metric", () => {
+    renderNodeTitleField(n);
+    frow("Display value", () => {
+      const input = document.createElement("input");
+      input.type = "text"; input.id = "kpiValueInput"; input.maxLength = 80;
+      input.value = metric.value; input.placeholder = "e.g. $550M or 32 days";
+      input.setAttribute("aria-label", "Display value");
+      input.addEventListener("input", () => update("value", input.value));
+      return input;
+    });
+    kpiNumericField({id:"kpiChangeInput", label:"Change (%)",
+      text:metric.change == null ? "" : String(metric.change), placeholder:"e.g. +6.4",
+      help:"Leave blank to hide the change badge.",
+      parse:text => {
+        if (!text) return {value:null};
+        const number = kpiInspectorNumber(text.replace(/%$/, "").trim());
+        return Number.isFinite(number) ? {value:number} : {error:"Not saved. Enter a number, such as -3.2."};
+      },
+      save:value => update("change", value)});
+    frow("Favorable direction", () => {
+      const select = document.createElement("select");
+      select.id = "kpiDirection";
+      select.setAttribute("aria-label", "Favorable direction");
+      for (const [value, label] of [["up","Higher is better"],["down","Lower is better"]]){
+        const option = document.createElement("option");
+        option.value = value; option.textContent = label; select.appendChild(option);
+      }
+      select.value = metric.direction;
+      select.addEventListener("change", () => update("direction", select.value));
+      return select;
+    });
+    kpiNumericField({id:"kpiSeriesInput", label:"Trend history", text:metric.series.join(", "),
+      placeholder:"e.g. 42, 46, 44, 51", multiline:true,
+      help:"Oldest to newest; separate numbers with commas, spaces, or new lines. Clear to hide the trend.",
+      parse:text => {
+        if (!text) return {value:[]};
+        const tokens = text.split(/[,\s]+/);
+        if (tokens.length > 120) return {error:"Not saved. Use at most 120 observations."};
+        const values = tokens.map(kpiInspectorNumber);
+        return values.every(Number.isFinite)
+          ? {value:values} : {error:"Not saved. Use only numbers separated by commas, spaces, or new lines."};
+      },
+      save:value => update("series", value)});
+  });
+}
+function treeMoveOptions(targets, index){
+  const title = node => (node?.title || "Untitled").replace(/\s+/g," ").trim() || "Untitled";
+  const count = values => {
+    const counts = new Map();
+    for (const value of values) counts.set(value,(counts.get(value) || 0)+1);
+    return counts;
+  };
+  const names = targets.map(title), nameCount = count(names);
+  const labels = targets.map((node,i) => {
+    if (nameCount.get(names[i]) === 1) return names[i];
+    const parent = treeParent(node,index);
+    return names[i] + (parent ? " — under "+title(parent) : " — tree root");
+  });
+  const labelCount = count(labels);
+  return targets.map((node,i) => {
+    const option = document.createElement("option");
+    option.value = node.id;
+    // Identically named siblings still need to be distinguishable.
+    option.textContent = labels[i] + (labelCount.get(labels[i]) > 1 ? " · "+node.id : "");
+    return option;
+  });
+}
+function openTreeMovePicker(n = singleSelectedNode()){
+  if (!treeParent(n) || !organizationCanMutateObject(n)) return false;
+  if (singleSelectedNode()?.id !== n.id){ setSelection("node",n.id); render(); }
+  if (compactWorkspace?.matches) setCompactInspectorOpen(true);
+  openInspectorSection("tree:branch");
+  const panel = document.getElementById("treeMovePicker");
+  const trigger = document.getElementById("treeMoveBranchButton");
+  if (!panel || !trigger) return false;
+  const index = driverTreeIndex(), targets = moveTreeTargets(n,index);
+  const parent = treeParent(n,index);
+  const intro = document.createElement("div");
+  intro.className = "helper"; intro.id = "treeMoveHint";
+  intro.textContent = targets.length
+    ? `Currently under ${parent.title || "Untitled"}. All descendants move with this branch.`
+    : "No available parent. Choose a branch with an unlocked link and parent, and a visible destination outside its descendants.";
+  const controls = document.createElement("div");
+  controls.className = "frow";
+  controls.appendChild(intro);
+  const select = document.createElement("select");
+  const close = () => {
+    panel.hidden = true;
+    panel.replaceChildren();
+    trigger.setAttribute("aria-expanded","false");
+    trigger.focus();
+  };
+  const cancel = mkBtn(targets.length ? "Cancel" : "Close", close);
+  const actions = document.createElement("div");
+  actions.className = "button-row";
+  if (targets.length){
+    const label = document.createElement("label");
+    label.htmlFor = select.id = "treeMoveParent";
+    label.textContent = "New parent";
+    select.setAttribute("aria-describedby",intro.id);
+    const placeholder = document.createElement("option");
+    placeholder.value = ""; placeholder.textContent = "Choose a node…"; placeholder.disabled = true;
+    select.appendChild(placeholder);
+    for (const option of treeMoveOptions(targets,index)) select.appendChild(option);
+    select.value = "";
+    const move = mkBtn("Move branch", () => {
+      const target = nodeById(select.value);
+      if (target && moveTreeBranch(n,target)){
+        announce(`Moved ${n.title || "Untitled"} under ${target.title || "Untitled"}.`);
+        document.getElementById("treeMoveBranchButton")?.focus();
+      } else {
+        intro.textContent = "This branch cannot move there. Choose another parent.";
+      }
+    },"primary");
+    move.id = "treeMoveApply"; move.disabled = true;
+    select.addEventListener("change", () => { move.disabled = !select.value; });
+    controls.append(label,select);
+    actions.appendChild(move);
+  }
+  actions.appendChild(cancel);
+  controls.appendChild(actions);
+  controls.addEventListener("keydown", ev => {
+    if (ev.key === "Escape"){ ev.stopPropagation(); ev.preventDefault(); close(); }
+  });
+  panel.replaceChildren(controls);
+  panel.hidden = false;
+  trigger.setAttribute("aria-expanded","true");
+  (targets.length ? select : cancel).focus();
+  if (!targets.length) announce(intro.textContent);
+  return true;
+}
+function renderTreeBranchInspector(){
+  inspectorSection("tree:branch", "Tree branches", () => {
+    const actions = document.createElement("div");
+    actions.className = "editing-inspector-actions";
+    for (const id of ["addTreeChild","addTreeSibling","toggleTreeBranch","arrangeDriverTree","moveTreeBranch"]){
+      const command = commandDefinition(id);
+      const button = mkBtn(commandLabel(command), () => executeCommand(id));
+      button.disabled = !commandIsEnabled(command);
+      button.title = button.disabled ? commandDisabledReason(command) : commandTooltip(command);
+      if (id === "moveTreeBranch"){
+        button.id = "treeMoveBranchButton";
+        button.setAttribute("aria-controls","treeMovePicker");
+        button.setAttribute("aria-expanded","false");
+      }
+      actions.appendChild(button);
+    }
+    appendInspector(actions);
+    const panel = document.createElement("div");
+    panel.id = "treeMovePicker"; panel.hidden = true;
+    appendInspector(panel);
+  });
+}
 function renderNodeDecorationFields(n){
   frow("Subtitle", () => {
     const input = document.createElement("textarea");
@@ -530,10 +753,14 @@ function renderInspectorContent(){
     if (selectionCount("node") > 1){ renderMultiInspector(); return; }
     const n = singleSelectedNode();
     if (!n){ clearSelection(); renderHelp(); return; }
-    const kind = n.type === "concept" ? "Concept node" : n.type === "frame" ? "Frame" : n.type === "swimlane" ? "Swimlane"
+    const kpi = isKpiCard(n);
+    const treeTools = hasTreeTools(n);
+    const kind = kpi ? "KPI card" : n.type === "concept" ? "Concept node" : n.type === "frame" ? "Frame" : n.type === "swimlane" ? "Swimlane"
                : n.type === "todo" ? "To-do list" : n.type === "note" ? "Rich note"
                : n.type === "text" ? "Plain text" : n.type === "status" ? "Status node" : "Table node";
     setInspectorHeader(kind, n.title, {kind:"node", color:n.color || themeColors().ink});
+    if (kpi) renderKpiInspector(n);
+    if (treeTools) renderTreeBranchInspector();
     if (typeof renderPagesInspectorForObject === "function") renderPagesInspectorForObject(n);
     if (typeof renderOrganizationInspectorForObject === "function") renderOrganizationInspectorForObject(n);
     if (typeof renderMetadataInspectorForObject === "function") renderMetadataInspectorForObject(n);
@@ -635,7 +862,7 @@ function renderInspectorContent(){
           (v, commit) => { pushHistory("size:"+n.id); n.h = v; commit ? render() : drawOnly(); }));
       }, {open:false});
     } else if (n.type === "concept"){
-      inspectorSection("concept:basics", "Basics", () => {
+      if (!kpi) inspectorSection("concept:basics", "Basics", () => {
         renderNodeTitleField(n);
         renderNodeDecorationFields(n);
         frow("Shape", () => {
@@ -651,7 +878,7 @@ function renderInspectorContent(){
           return s;
         });
       });
-      inspectorSection("concept:ports", "Link ports", () => renderNodePortFields(n),
+      if (!kpi) inspectorSection("concept:ports", "Link ports", () => renderNodePortFields(n),
         {open:nodePortsEnabled(n)});
       inspectorSection("concept:appearance", "Appearance", () => {
         frow("Color", () => swatches(conceptColors(), n.color,
@@ -671,7 +898,7 @@ function renderInspectorContent(){
             formattingSetManualValue(n,"textColor",c);
             commit ? render() : drawOnly();
           }));
-      });
+      }, {open:!kpi});
       inspectorSection("concept:notes", "Notes", () => renderNodeNotesField(n), {open:false});
     } else if (n.type === "text"){
       inspectorSection("text:basics", "Basics", () => {
@@ -956,7 +1183,7 @@ function renderInspectorContent(){
     }
 
     const actions = [mkBtn("Duplicate", duplicateSelection)];
-    if (!isStructuralNode(n)){
+    if (!isStructuralNode(n) && !treeTools){
       const child = mkBtn("Add child", addChildConcept);
       child.title = "Add linked concept (Tab)";
       actions.push(child);
@@ -1583,6 +1810,9 @@ function renderHelp(){
     <div class="inspector-help-details-body">
       <p><b>Flexible primitives.</b> Concepts sketch ideas; text adds titles; status nodes show progress;
       notes preserve context; tables model data; and to-do lists track work.</p>
+      <p><b>KPI driver trees.</b> Open <b>Mind map → Revenue example</b> for an editable tree, or start
+      with a KPI card. Use its + to add a driver, its pencil to edit the metric and its chevron to fold
+      a branch. Values and changes are entered directly; moving a branch does not recalculate them.</p>
       <p><b>Connect items.</b> Drag a node's ○ handle to another item. On tables, row handles create
       field-level relationships and PK/FK links orient automatically.</p>
       <div class="legendrow">
@@ -2127,7 +2357,7 @@ function drawOnly(){
   frameLayer.innerHTML = ""; edgeLayer.innerHTML = ""; nodeLayer.innerHTML = "";
   if (guideLayer) guideLayer.innerHTML = "";
   draftLayer.innerHTML = "";
-  const hidden = collapsedFrameHiddenNodeIds();
+  const hidden = collapsedCanvasHiddenNodeIds();
   const organizationHidden = typeof organizationalHiddenNodeIds === "function"
     ? organizationalHiddenNodeIds() : new Set();
   const allHidden = new Set([...hidden, ...organizationHidden]);

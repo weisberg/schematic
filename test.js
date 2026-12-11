@@ -158,7 +158,7 @@ if (process.argv.includes("--api-surface")){
 (async () => {
   sameList(scriptSources, [
     "js/core.js", "js/icon-catalog.js", "js/geometry.js", "js/render.js", "js/routing.js", "js/model.js",
-    "js/shape-catalog.js", "js/interactions.js", "js/inspector.js", "js/io.js", "js/search.js", "js/organization.js", "js/metadata.js",
+    "js/kpi-card.js", "js/driver-tree.js", "js/shape-catalog.js", "js/interactions.js", "js/inspector.js", "js/io.js", "js/search.js", "js/organization.js", "js/metadata.js",
     "js/style-system.js", "js/pages.js", "js/conditional-formatting.js", "js/editing.js", "js/history.js",
     "js/shape-picker.js", "js/shape-placement.js", "js/commands.js",
     "js/context-menu.js", "js/starter-document.js", "js/debug-api.js", "js/runtime.js", "js/bootstrap.js"
@@ -2583,6 +2583,71 @@ if (process.argv.includes("--api-surface")){
       const n = T.state.nodes.find(x => x.id === id);
       assert.deepStrictEqual({ x:n.x, y:n.y }, pos, "undo restores tree-layout node positions");
     }
+  }
+
+  /* Driver trees: branching, editing, folding and document round-trip. */
+  {
+    const {window} = makeDom(), T = window.__T, doc = window.document;
+    const previous = T.state.nodes.map(n => [n.id,n.x,n.y]);
+    const undoDepth = T.undoDepth, root = T.createKpiExample({x:100,y:100});
+    const cards = () => doc.querySelectorAll("#nodeLayer [data-kpi-card]");
+    assert.strictEqual(cards().length,12);
+    assert.strictEqual(T.state.edges.filter(e => e.treeBranch).length,11);
+    assert.strictEqual(T.undoDepth,undoDepth+1,"inserting an entire example is one edit");
+    for (const [id,x,y] of previous){
+      const n = T.state.nodes.find(n => n.id === id);
+      assert(n.x === x && n.y === y,"an example must not move the existing diagram");
+    }
+    assertNoOverlaps(T.state.nodes.filter(n => n.kpi).map(T.nodeRect),"driver cards do not overlap");
+    assert.strictEqual(root.kpi.value,"$550M");
+    const east = T.treeChildren(root)[0], consumer = T.treeChildren(east)[0];
+    const rootBefore = [root.x,root.y];
+    assert(T.toggleTreeBranch(consumer));
+    assert(T.toggleTreeBranch(east));
+    assert.strictEqual(cards().length,8);
+    assert.strictEqual(T.querySearchIndex({text:"$48M",property:"metric",type:"kpi",visibility:"hidden"}).results.length,1);
+    assert(T.generateMarkdownOutline().includes("Retail sales: $48M · −3.2%"));
+    const ref = T.state.nodes.find(n => !n.kpi && n.type === "concept");
+    T.state.edges.push({id:"unrelated",kind:"link",from:east.id,to:ref.id,label:"References"});
+    T.render();
+    assert(!T.treeHiddenNodeIds().has(ref.id),"ordinary links never imply branch ownership");
+    const svg = T.serializedSvg();
+    assert(svg.includes("data-kpi-sparkline") && !svg.includes("data-driver-action"));
+    assert(!svg.includes('data-node="'+consumer.id+'"'),"hidden children do not leak into exports");
+    const saved = T.serializeDocument({includeHistory:false});
+    T.importDocText(saved);
+    const byId = id => T.state.nodes.find(n => n.id === id);
+    assert.strictEqual(cards().length,8,"saved folds survive reopening");
+    assert.deepStrictEqual(Array.from(byId(root.id).kpi.series), Array.from(root.kpi.series));
+    assert(T.toggleTreeBranch(byId(east.id)));
+    assert.strictEqual(cards().length,10,"nested fold is retained on re-opening its parent");
+    assert(T.toggleTreeBranch(byId(consumer.id)));
+    assert.strictEqual(cards().length,12);
+    const midwest = T.treeChildren(byId(root.id))[1];
+    assert(!T.moveTreeTargets(byId(east.id)).some(n => n.id === consumer.id),"a descendant cannot be the new parent");
+    assert.strictEqual(T.moveTreeBranch(byId(east.id),byId(consumer.id)),false);
+    assert(T.moveTreeBranch(byId(consumer.id),midwest));
+    assert.strictEqual(T.treeParent(byId(consumer.id)).id,midwest.id);
+    assert.strictEqual(T.treeChildren(byId(consumer.id)).length,2,"moving a branch preserves its children");
+    T.undo();
+    assert.strictEqual(T.treeParent(byId(consumer.id)).id,east.id);
+    const child = T.addTreeChild(byId(east.id));
+    T.closeInlineEditor(false);
+    const sibling = T.addTreeSibling(child);
+    T.closeInlineEditor(false);
+    assert.strictEqual(T.treeParent(sibling).id,east.id);
+    assert.strictEqual(T.treeChildren(byId(east.id)).at(-1).id,sibling.id);
+    assert.deepStrictEqual([byId(root.id).x,byId(root.id).y],rootBefore,"root stays anchored");
+    T.undo();
+    assert(byId(child.id) && !byId(sibling.id),"undo removes just the new sibling");
+    T.selectNode(root.id);
+    const input = doc.querySelector("#kpiValueInput");
+    input.value = "$604M"; input.dispatchEvent(new window.Event("input",{bubbles:true}));
+    assert.strictEqual(doc.querySelector('[data-node="'+root.id+'"] [data-kpi-value]').textContent,"$604M");
+    T.setSelection("node",ref.id);
+    const idea = T.addTreeChild(byId(ref.id));
+    assert(idea && !idea.kpi && T.treeParent(idea).id===ref.id,"plain ideas share the tree commands without becoming KPI cards");
+    T.closeInlineEditor(false);
   }
 
   /* SCH-041 — auto-layout: schema layered */
@@ -5512,7 +5577,7 @@ if (process.argv.includes("--api-surface")){
 
     const tabs = [...doc.querySelectorAll("#appRibbon [role=tab]")];
     sameList(tabs.map(tab => tab.dataset.ribbonTab),
-      ["home","insert","arrange","layout","transform","model","view","export","selection"],
+      ["home","insert","mindmap","arrange","layout","transform","model","view","export","selection"],
       "ribbon exposes task-oriented tabs plus a contextual Selection tab");
     assert.strictEqual(T.activeRibbonTab, "insert", "shape insertion starts active");
     assert.strictEqual(doc.getElementById("ribbonPanelInsert").hidden, false,
@@ -5532,6 +5597,8 @@ if (process.argv.includes("--api-surface")){
     const insertTab = doc.getElementById("ribbonTabInsert");
     insertTab.focus();
     insertTab.dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
+    assert.strictEqual(T.activeRibbonTab, "mindmap", "ArrowRight opens the mind-map tools from Insert");
+    doc.getElementById("ribbonTabMindMap").dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
     assert.strictEqual(T.activeRibbonTab, "arrange", "ArrowRight advances across ribbon tabs");
     doc.getElementById("btnArrangeMenu").dispatchEvent(
       new window.KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
