@@ -15,6 +15,8 @@ function runtimeFeature(id, initializeCommands, initializeUi){
 }
 
 const RUNTIME_FEATURES = Object.freeze([
+  runtimeFeature("shape-library", null, initializeShapePickerUi),
+  runtimeFeature("shape-placement", null, initializeShapePlacementUi),
   runtimeFeature(
     "routing",
     typeof initializeRoutingCommands === "function" ? initializeRoutingCommands : null,

@@ -7,6 +7,7 @@ function addNode(type, x, y, opts = {}){
   if (type === "concept"){
     n = { id: uid(), type, x, y, title:"New idea", notes:"",
           color: conceptColors()[state.nodes.filter(n=>n.type==="concept").length % conceptColors().length] };
+    if (opts.shape) setConceptShape(n, opts.shape);
   } else if (type === "text"){
     n = {id:uid(), type, x, y, title:"Text", color:conceptColors()[1] || CONCEPT_COLORS[1],
          fontSize:TEXT_FS_DEFAULT, w:TEXT_W_DEFAULT};

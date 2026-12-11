@@ -43,32 +43,61 @@ function fallbackSave(){
 }
 async function openDoc(){
   if (!FSA){ fallbackOpen(); return; }
+  const current = doc;
   try {
     const [handle] = await window.showOpenFilePicker(openPickerOptions());
     if (!handle) return;
     const file = await handle.getFile();
     const text = await file.text();
-    importDocText(text, { name: file.name || handle.name || doc.name, handle, dirty: false });
+    openFileText(current, text, file.name || handle.name, handle);
   } catch(err){
     if (err && err.name === "AbortError") return;
     if (err && err.message === "newer version") alert("Could not read that file — it was made with a newer Schematic.");
     else alert("Could not open that file — expected JSON exported by this app.");
   }
 }
+function openFileText(current, text, name, handle = null){
+  if (doc !== current) return;
+  if (doc.dirty && !confirm("Discard unsaved changes and open another diagram?")) return;
+  importDocText(text, {name, handle});
+}
 async function writeHandle(handle, text){
   const writable = await handle.createWritable();
-  await writable.write(text);
-  await writable.close();
+  try {
+    await writable.write(text);
+    await writable.close();
+  } catch (err){
+    try { await writable.abort(); } catch {}
+    throw err;
+  }
+}
+// Native writes commit on close. Serialize them so an older close can never
+// overwrite a later Save or Auto-save to the same file.
+let lastFileWrite = Promise.resolve();
+function saveToFile(current, chosenHandle = null){
+  const write = lastFileWrite.then(async () => {
+    if (doc !== current) return;
+    const handle = chosenHandle || current.handle;
+    const text = serializeDocument();
+    await writeHandle(handle, text);
+    if (doc !== current) return;
+    if (chosenHandle){
+      doc.handle = handle;
+      doc.name = handle.name || doc.name;
+    }
+    // A user may keep typing or dragging while the browser writes the file.
+    setDocDirty(text !== serializeDocument());
+  });
+  lastFileWrite = write.catch(() => {});
+  return write;
 }
 async function saveAsDoc(){
   if (!FSA){ fallbackSave(); return; }
+  const current = doc;
   try {
     const handle = await window.showSaveFilePicker(savePickerOptions());
     if (!handle) return;
-    await writeHandle(handle, serializeDocument());
-    doc.handle = handle;
-    doc.name = handle.name || doc.name;
-    setDocDirty(false);
+    await saveToFile(current, handle);
   } catch(err){
     if (err && err.name === "AbortError") return;
     alert("Could not save that file.");
@@ -77,17 +106,18 @@ async function saveAsDoc(){
 async function saveDoc(){
   if (!FSA){ fallbackSave(); return; }
   if (!doc.handle){ await saveAsDoc(); return; }
+  const current = doc;
   try {
-    await writeHandle(doc.handle, serializeDocument());
-    setDocDirty(false);
+    await saveToFile(current);
   } catch(err){
-    if (err && err.name === "AbortError") return;
+    if (doc !== current || (err && err.name === "AbortError")) return;
     if (err && err.name === "NotAllowedError"){ await saveAsDoc(); return; }
     alert("Could not save that file.");
   }
 }
 function newDoc(){
   if (doc.dirty && !confirm("Discard unsaved changes and start a new diagram?")) return;
+  if (typeof historyFinalizePendingTransaction === "function") historyFinalizePendingTransaction();
   state.nodes = [];
   state.edges = [];
   state.nextId = 1;
@@ -106,6 +136,7 @@ function newDoc(){
   if (typeof organizationIsolation !== "undefined") organizationIsolation = null;
   if (typeof metadataCsvPreview !== "undefined") metadataCsvPreview = null;
   clearSelection();
+  coalesce = {key:null, t:0};
   undoStack.length = 0;
   redoStack.length = 0;
   doc = { handle: null, name: "untitled.schematic.json", dirty: false };
@@ -132,33 +163,21 @@ function exportJsonWithoutHistory(){
 }
 function importJsonDocument(){ fallbackOpen(); }
 
-function addNodeAtViewCenter(type){
-  const center = viewCenter();
-  if (type === "concept") addNode(type, center.x - 65, center.y - 24);
-  else if (type === "text") addNode(type, center.x - TEXT_W_DEFAULT/2, center.y - 20);
-  else if (type === "status") addNode(type, center.x - STATUS_W_DEFAULT/2, center.y - 30);
-  else if (type === "note") addNode(type, center.x - NOTE_W_DEFAULT/2, center.y - 60);
-  else if (type === "table") addNode(type, center.x - 95, center.y - 40);
-  else if (type === "todo") addNode(type, center.x - 90, center.y - 30);
-  else if (type === "frame") addNode(type, center.x - FRAME_DEFAULT.w/2, center.y - FRAME_DEFAULT.h/2);
-}
 function zoomAtCanvasCenter(scale){
   const rect = board.getBoundingClientRect();
   zoomAtClient(scale, rect.left + rect.width/2, rect.top + rect.height/2);
 }
-document.getElementById("fileInput").addEventListener("change", ev => {
+document.getElementById("fileInput").addEventListener("change", async ev => {
   const f = ev.target.files[0];
   if (!f) return;
-  f.text().then(txt => {
-    try {
-      pushHistory();
-      importDocText(txt, { name: f.name, dirty: false });
-    } catch(err){
-      if (err && err.message === "newer version") alert("Could not read that file — it was made with a newer Schematic.");
-      else alert("Could not read that file — expected JSON exported by this app.");
-    }
-  });
+  const current = doc;
   ev.target.value = "";
+  try {
+    openFileText(current, await f.text(), f.name);
+  } catch(err){
+    if (err && err.message === "newer version") alert("Could not read that file — it was made with a newer Schematic.");
+    else alert("Could not read that file — expected JSON exported by this app.");
+  }
 });
 function clearCanvas(){
   if (!state.nodes.length || confirm("Clear the entire canvas? (Undo can bring it back.)")){

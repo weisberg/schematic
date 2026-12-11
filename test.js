@@ -21,7 +21,7 @@ function makeStorage(throwing = false){
   };
 }
 
-function makeDom({ fsa = false, storageThrows = false, storageSeed = null } = {}){
+function makeDom({ fsa = false, storageThrows = false, storageSeed = null, compactWorkspace = null } = {}){
   const dom = new JSDOM(html, {
     runScripts: "outside-only",
     url: "http://localhost/",
@@ -29,6 +29,7 @@ function makeDom({ fsa = false, storageThrows = false, storageSeed = null } = {}
   });
   testDoms.push(dom);
   const { window } = dom;
+  if (compactWorkspace) window.matchMedia = () => compactWorkspace;
   const downloads = [];
   const alerts = [];
   const storage = makeStorage(storageThrows);
@@ -157,8 +158,9 @@ if (process.argv.includes("--api-surface")){
 (async () => {
   sameList(scriptSources, [
     "js/core.js", "js/icon-catalog.js", "js/geometry.js", "js/render.js", "js/routing.js", "js/model.js",
-    "js/interactions.js", "js/inspector.js", "js/io.js", "js/search.js", "js/organization.js", "js/metadata.js",
-    "js/style-system.js", "js/pages.js", "js/conditional-formatting.js", "js/editing.js", "js/history.js", "js/commands.js",
+    "js/shape-catalog.js", "js/interactions.js", "js/inspector.js", "js/io.js", "js/search.js", "js/organization.js", "js/metadata.js",
+    "js/style-system.js", "js/pages.js", "js/conditional-formatting.js", "js/editing.js", "js/history.js",
+    "js/shape-picker.js", "js/shape-placement.js", "js/commands.js",
     "js/context-menu.js", "js/starter-document.js", "js/debug-api.js", "js/runtime.js", "js/bootstrap.js"
   ], "HTML declares the complete runtime dependency order");
   const assetVersion = html.match(/styles\.css\?v=([^"']+)/)?.[1];
@@ -803,6 +805,81 @@ if (process.argv.includes("--api-surface")){
   }
 
   {
+    const { window } = makeDom({ fsa:true });
+    const T = window.__T;
+    T.setDocDirty(true);
+    window.confirm = () => false;
+    const current = T.doc;
+    await T.openDoc();
+    assert.strictEqual(T.doc, current, "declining Open keeps the current diagram");
+    assert(T.doc.dirty, "declining Open preserves unsaved work");
+
+    let finishWrite;
+    const writes = [];
+    T.doc.handle = {
+      async createWritable(){
+        return {
+          async write(text){ writes.push(JSON.parse(text).nodes[0].title); },
+          async close(){ if (writes.length === 1) await new Promise(resolve => { finishWrite = resolve; }); }
+        };
+      }
+    };
+    const firstSave = T.saveDoc();
+    await delay(0);
+    const title = T.state.nodes[0].title;
+    T.pushHistory("rename");
+    T.state.nodes[0].title = "Edit during write";
+    const secondSave = T.saveDoc();
+    await delay(0);
+    sameList(writes, [title], "overlapping Save waits for the previous close");
+    finishWrite();
+    await firstSave;
+    assert(T.doc.dirty, "older save does not mark a newer edit as saved");
+    await secondSave;
+    sameList(writes, [title, "Edit during write"], "newest snapshot reaches disk last");
+    assert(!T.doc.dirty, "completed latest write clears the unsaved indicator");
+    const undoDepth = T.undoDepth;
+    T.pushHistory("rename");
+    T.state.nodes[0].title = "Continued typing";
+    assert.strictEqual(T.undoDepth, undoDepth, "continued typing shares an undo step");
+    assert(T.doc.dirty, "coalesced edits after Save still mark the document dirty");
+  }
+
+  {
+    const { window } = makeDom({ fsa:true });
+    const T = window.__T;
+    let finishWrite;
+    window.showSaveFilePicker = async () => ({
+      name:"old.schematic",
+      async createWritable(){
+        return {async write(){}, close(){ return new Promise(resolve => { finishWrite = resolve; }); }};
+      }
+    });
+    const save = T.saveAsDoc();
+    await delay(0);
+    T.importDocText(JSON.stringify({version:2, nodes:[], edges:[]}), {name:"new.schematic", dirty:true});
+    finishWrite();
+    await save;
+    assert.strictEqual(T.doc.name, "new.schematic", "pending Save As cannot rename a replacement diagram");
+    assert.strictEqual(T.doc.handle, null, "new diagram cannot inherit the old save destination");
+    assert(T.doc.dirty, "saving the previous diagram preserves the new diagram's recovery state");
+  }
+
+  {
+    const {window, storage} = makeDom();
+    const T = window.__T;
+    const historyKey = "schematic.history." + T.historyState.documentId;
+    T.pushHistory();
+    T.state.nodes[0].title = "Outgoing diagram edit";
+    T.importDocText(JSON.stringify({version:2, nodes:[
+      {type:"concept", id:"n1", x:0, y:0, title:"Incoming diagram title"}
+    ], edges:[]}), {name:"replacement.schematic"});
+    const previousHistory = storage.getItem(historyKey);
+    assert(previousHistory.includes("Outgoing diagram edit"), "previous document history keeps its final edit");
+    assert(!previousHistory.includes("Incoming diagram title"), "new diagram cannot leak into previous history");
+  }
+
+  {
     const { window } = makeDom({ fsa: true });
     const badHandle = {
       name: "denied.schematic",
@@ -834,6 +911,16 @@ if (process.argv.includes("--api-surface")){
     input.dispatchEvent(new window.Event("change"));
     await delay(0);
     assert(alerts.some(msg => msg.includes("newer Schematic")), "file input reports newer-version imports clearly");
+    assert.strictEqual(window.__T.undoDepth, 0, "failed file input does not create an undo step");
+    assert(!window.__T.doc.dirty, "failed file input leaves a clean document clean");
+    window.__T.setDocDirty(true);
+    window.confirm = () => false;
+    Object.defineProperty(input, "files", {
+      configurable:true, value:[{name:"other.json", text:async () => '{"nodes":[],"edges":[]}'}]
+    });
+    input.dispatchEvent(new window.Event("change"));
+    await delay(0);
+    assert.strictEqual(window.__T.state.nodes[0].title, before, "declining fallback Open preserves the diagram");
   }
 
   {
@@ -3819,38 +3906,32 @@ if (process.argv.includes("--api-surface")){
     assert.strictEqual(menu.getAttribute("role"), "menu", "context surface exposes menu semantics");
     assert(menu.getAttribute("aria-label").startsWith("Canvas actions"), "canvas menu has an accessible label");
     sameList([...menu.querySelectorAll(":scope > .ctxgroup > summary span")].map(s => s.textContent),
-      ["Create", "Layout", "Selection", "View", "Organize", "Model data",
+      ["Quick add", "Layout", "Selection", "View", "Organize", "Model data",
         "Styles and reuse", "Formatting & lenses", "Pages", "Smart routing"],
       "canvas menu groups creation, layout, selection, view, organization, model-data, styles, and formatting actions");
     assert([...menu.querySelectorAll(":scope > .ctxgroup")].every(group => !group.open),
       "canvas submenus start compact");
-    assert.strictEqual(menu.querySelectorAll(":scope > .ctxitem").length, 0,
-      "canvas menus have no monolithic root-level action list");
+    const libraryButton = menu.querySelector(':scope > [data-ctx-action="add-shape"]');
+    assert.strictEqual(menu.querySelectorAll(":scope > .ctxitem").length, 1,
+      "the primary shape-library action is visible without expanding a menu");
+    assert.strictEqual(doc.activeElement, libraryButton, "the shape library is the first keyboard action");
+    assert.strictEqual(libraryButton.getAttribute("aria-haspopup"), "dialog");
     assert([...menu.querySelectorAll(":scope > .ctxgroup > summary")].every(summary =>
       summary.getAttribute("role") === "menuitem" &&
       summary.getAttribute("aria-haspopup") === "true" &&
       summary.getAttribute("aria-expanded") === "false"),
     "context submenu summaries expose accessible collapsed-menu state");
-    sameList([...menu.querySelectorAll('[data-ctx-group="canvas:create"] > .ctxgroupbody > .ctxsubmenu > summary span')]
-      .map(s => s.textContent), ["Nodes and data", "Text and notes", "Containers"],
-      "creation primitives are split into focused submenus");
     const createGroup = menu.querySelector('[data-ctx-group="canvas:create"]');
+    libraryButton.dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowDown", bubbles:true, cancelable:true}));
+    assert.strictEqual(doc.activeElement, createGroup.querySelector("summary"), "menu arrow keys reach quick add");
     createGroup.open = true;
     createGroup.dispatchEvent(new window.Event("toggle"));
-    const nodeCreateSubmenu = menu.querySelector('[data-ctx-submenu="canvas:create:nodes"]');
-    const textCreateSubmenu = menu.querySelector('[data-ctx-submenu="canvas:create:text"]');
-    nodeCreateSubmenu.open = true;
-    nodeCreateSubmenu.dispatchEvent(new window.Event("toggle"));
-    textCreateSubmenu.open = true;
-    textCreateSubmenu.dispatchEvent(new window.Event("toggle"));
-    assert.strictEqual(nodeCreateSubmenu.open, false,
-      "opening a nested canvas submenu closes its sibling");
-    assert.strictEqual(textCreateSubmenu.querySelector("summary").getAttribute("aria-expanded"), "true",
-      "nested submenu accessibility state follows disclosure state");
+    assert.strictEqual(createGroup.querySelector("summary").getAttribute("aria-expanded"), "true",
+      "quick-add accessibility state follows its disclosure");
     const createActions = [...menu.querySelectorAll('[data-ctx-group="canvas:create"] [data-ctx-action]')]
       .map(button => button.getAttribute("data-ctx-action"));
-    sameList(createActions, ["add-concept", "add-status", "add-table", "add-todo", "add-text", "add-note", "add-frame",
-      "add-horizontal-lane", "add-vertical-lane"], "canvas menu exposes every primitive");
+    sameList(createActions, ["add-concept", "add-decision", "add-text", "add-note", "add-status", "add-table"],
+      "common items are one level deep with no nested creation menus");
     sameList([...menu.querySelectorAll('[data-ctx-group="canvas:layout"] [data-ctx-action]')]
       .map(button => button.getAttribute("data-ctx-action")),
       ["layout-tree", "layout-schema", "cleanup-grid", "toggle-snap", "layout-preview",
@@ -3862,6 +3943,17 @@ if (process.argv.includes("--api-surface")){
        "fit", "zoom-actual", "zoom-in", "zoom-out"],
       "canvas menu exposes discovery, fit, and direct zoom controls");
 
+    const beforeGallery = T.state.nodes.length;
+    libraryButton.click();
+    assert.strictEqual(menu.style.display, "none", "opening the library closes the context menu first");
+    assert.strictEqual(doc.activeElement.id, "shapeLibrarySearch", "keyboard focus transfers to the library search");
+    doc.querySelector('#shapeLibrary [data-library-item="decision"]').click();
+    assert.strictEqual(T.state.nodes.length, beforeGallery + 1, "choosing a shape inserts exactly one node");
+    const decision = T.state.nodes.at(-1);
+    assert.strictEqual(T.conceptShape(decision), "decision", "gallery choices insert the requested shape directly");
+    closeEnough(T.nodeRect(decision).cx, 480, "gallery insertion retains the right-click world x");
+    closeEnough(T.nodeRect(decision).cy, 340, "gallery insertion retains the right-click world y");
+    firePointer(window, board, "contextmenu", {clientX:1000, clientY:700, button:2});
     const beforeCreate = T.state.nodes.length;
     menu.querySelector('[data-ctx-action="add-text"]').click();
     const text = T.state.nodes[T.state.nodes.length - 1];
@@ -3925,15 +4017,16 @@ if (process.argv.includes("--api-surface")){
     const T = window.__T, doc = window.document, board = doc.getElementById("board");
     T.setView({x:0, y:0, k:1});
     const cases = [
-      ["add-concept", "concept"], ["add-text", "text"], ["add-note", "note"],
-      ["add-table", "table"], ["add-todo", "todo"], ["add-frame", "frame"],
-      ["add-horizontal-lane", "swimlane", "horizontal"],
-      ["add-vertical-lane", "swimlane", "vertical"]
+      ["process", "concept"], ["text", "text"], ["note", "note"],
+      ["status", "status"], ["table", "table"], ["todo", "todo"], ["frame", "frame"],
+      ["horizontalLane", "swimlane", "horizontal"],
+      ["verticalLane", "swimlane", "vertical"]
     ];
     cases.forEach(([action, type, orientation], index) => {
       const point = {x:180 + index*70, y:140 + index*45};
       firePointer(window, board, "contextmenu", {clientX:point.x, clientY:point.y, button:2});
-      doc.querySelector(`#ctxMenu [data-ctx-action="${action}"]`).click();
+      doc.querySelector('#ctxMenu [data-ctx-action="add-shape"]').click();
+      doc.querySelector(`#shapeLibrary [data-library-item="${action}"]`).click();
       const node = T.state.nodes[T.state.nodes.length - 1];
       const rect = T.nodeRect(node);
       assert.strictEqual(node.type, type, `${action} creates the correct primitive type`);
@@ -4266,6 +4359,21 @@ if (process.argv.includes("--api-surface")){
     assert(window.document.getElementById("btnSave").getAttribute("aria-label").includes("Ctrl/Cmd+S") &&
       window.document.getElementById("btnSave").title.includes("Ctrl/Cmd+S"),
     "shared commands expose their shortcut in the accessible name and tooltip");
+    const keyDown = (target, key, shiftKey = false) => target.dispatchEvent(
+      new window.KeyboardEvent("keydown", {key, shiftKey, bubbles:true, cancelable:true}));
+    assert(keyDown(window.document.body, "Tab"), "Tab can enter the toolbar when the page first loads");
+    const root = T.state.nodes.find(node => node.type === "concept");
+    const nodeCount = T.state.nodes.length;
+    T.selectNode(root.id);
+    const save = window.document.getElementById("btnSave");
+    save.focus();
+    assert(keyDown(save, "Tab") && keyDown(save, "Tab", true), "focused controls keep native Tab navigation");
+    assert(keyDown(save, " "), "focused buttons keep native Space activation");
+    assert.strictEqual(T.state.nodes.length, nodeCount, "tabbing from a control never creates a child");
+    save.blur();
+    assert(!keyDown(window.document.body, "Tab"), "pointer-selected concepts retain the Add linked child shortcut");
+    assert.strictEqual(T.state.nodes.length, nodeCount + 1, "the canvas shortcut adds one linked concept");
+    T.closeInlineEditor(false);
     board.focus();
     assert.strictEqual(window.document.activeElement, board, "board receives focus");
     window.dispatchEvent(new window.KeyboardEvent("keydown", { key:"Tab", bubbles:true, cancelable:true }));
@@ -5406,9 +5514,9 @@ if (process.argv.includes("--api-surface")){
     sameList(tabs.map(tab => tab.dataset.ribbonTab),
       ["home","insert","arrange","layout","transform","model","view","export","selection"],
       "ribbon exposes task-oriented tabs plus a contextual Selection tab");
-    assert.strictEqual(T.activeRibbonTab, "home", "Home ribbon starts active");
-    assert.strictEqual(doc.getElementById("ribbonPanelHome").hidden, false,
-      "active Home panel is visible");
+    assert.strictEqual(T.activeRibbonTab, "insert", "shape insertion starts active");
+    assert.strictEqual(doc.getElementById("ribbonPanelInsert").hidden, false,
+      "the visual shape ribbon is immediately available");
     assert(doc.getElementById("btnSelectionMenu").hidden,
       "Selection tab stays out of the tab order without a selection");
 
@@ -5510,6 +5618,12 @@ if (process.argv.includes("--api-surface")){
       "quick access and Home reuse the same Save command");
     assert(doc.querySelector('.ribbon-overflow [data-command="toggleTheme"]'),
       "responsive overflow copies reuse shared commands");
+    for (const group of doc.querySelectorAll(".ribbon-low-priority:not(.command-contribution-group)")){
+      const more = group.parentElement.querySelector(".ribbon-overflow");
+      for (const button of group.querySelectorAll("button[data-command]"))
+        assert(more?.querySelector(`[data-command="${button.dataset.command}"]`),
+          `More keeps ${button.dataset.command} reachable when its group is hidden`);
+    }
     assert(styles.includes("@media (max-width:1180px)") && styles.includes(".ribbon-low-priority{display:none}"),
       "narrow layouts move low-priority groups into More menus");
     assert(doc.getElementById("btnOpen").title.includes("Ctrl/Cmd+O"),
@@ -5521,7 +5635,7 @@ if (process.argv.includes("--api-surface")){
     assert(ribbonCommands.length > 20, "the ribbon exposes a meaningful command-icon surface");
     assert(ribbonCommands.every(button => {
       const icon = button.querySelector(":scope > [data-command-icon]");
-      return icon && icon.textContent.trim() && icon.getAttribute("aria-hidden") === "true";
+      return icon && (icon.textContent.trim() || icon.querySelector("svg path")) && icon.getAttribute("aria-hidden") === "true";
     }), "every ribbon command button has one presentation-only icon");
     assert.strictEqual(
       doc.querySelector('[data-command="save"] [data-command-icon]').textContent,
@@ -5648,6 +5762,46 @@ if (process.argv.includes("--api-surface")){
       "the restore control remains available after reload");
     assert.strictEqual(window.document.getElementById("liveStatus").textContent, "",
       "restoring the ribbon preference does not announce an unsolicited startup change");
+  }
+
+  /* Creating a shape is a single undoable action. Browsing is not a document edit. */
+  {
+    const {window} = makeDom();
+    const T = window.__T, doc = window.document;
+    const launcher = doc.getElementById("btnAddShape"), panel = doc.getElementById("shapeLibrary");
+    const search = doc.getElementById("shapeLibrarySearch");
+    const cards = () => [...panel.querySelectorAll("[data-library-item]")];
+    const query = value => {
+      search.value = value;
+      search.dispatchEvent(new window.Event("input",{bubbles:true}));
+    };
+    const key = (control, k) => control.dispatchEvent(new window.KeyboardEvent("keydown",{key:k,bubbles:true,cancelable:true}));
+    const depth = T.undoDepth, count = T.state.nodes.length;
+    T.setRibbonCollapsed(true);
+    key(doc.getElementById("board"), "a");
+    assert(!panel.hidden && doc.activeElement === search && launcher.getAttribute("aria-expanded") === "true",
+      "A opens the library and starts search with the ribbon hidden");
+    const shapes = T.FLOWCHART_SHAPES.map(item=>item.id);
+    assert(cards().every(card=>card.querySelector("svg path")), "every entry has a real vector preview");
+    assert(shapes.every(id=>cards().some(card=>card.dataset.libraryItem===id)), "all supported shape variants are offered");
+    query("diamond");
+    sameList(cards().map(card=>card.dataset.libraryItem), ["decision"], "a familiar geometry name finds Decision");
+    key(search,"a");
+    assert(!panel.hidden, "typing a shortcut key in the library cannot open a second picker");
+    query("unlikely-search");
+    assert(!cards().length && panel.textContent.includes("No matching shapes"), "empty searches explain the result");
+    key(search,"Escape");
+    assert(panel.hidden && T.undoDepth===depth && T.state.nodes.length===count, "canceling search never changes the document");
+    launcher.click();
+    panel.querySelector('[data-library-group="Containers"]').click();
+    sameList(cards().map(card=>card.dataset.libraryItem),["frame","horizontalLane","verticalLane"],"category filters show only matching types");
+    key(doc.activeElement,"Escape");
+    launcher.click();
+    query("rectangle"); key(search,"Enter");
+    assert(T.conceptShape(T.state.nodes.at(-1))==="rectangle" && T.undoDepth===depth+1 && panel.hidden,
+      "Enter chooses the exact match and records one edit");
+    T.undo();
+    assert.strictEqual(T.state.nodes.length,count);
   }
 
   /* ---- SCH-093/SCH-113: complete ribbon and contextual command parity ---- */
@@ -5813,6 +5967,14 @@ if (process.argv.includes("--api-surface")){
 
     const starter = doc.getElementById("inspectorStartConcept");
     const help = doc.querySelector(".inspector-help-details");
+    const addShape = doc.getElementById("inspectorAddShape");
+    assert.strictEqual(doc.querySelector(".inspector-start-actions > button.primary"), addShape,
+      "the empty diagram makes the shape library the first action");
+    addShape.click();
+    assert.strictEqual(doc.activeElement.id, "shapeLibrarySearch");
+    doc.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true}));
+    assert.strictEqual(doc.activeElement, addShape, "canceling restores the inspector launcher");
+    assert.strictEqual(T.state.nodes.length, 0, "browsing the library leaves the empty diagram intact");
     assert(starter && /central idea/i.test(starter.textContent),
       "blank inspector offers a clear central-idea action");
     assert(help && !help.open,
@@ -5858,7 +6020,37 @@ if (process.argv.includes("--api-surface")){
       "blank-canvas click returns focus to the keyboard-operable board");
   }
 
-  /* inspector preference survives reload; storage failures degrade gracefully */
+  /* Compact drawers are explicit, mutually exclusive, and independent of desktop preferences. */
+  {
+    const media = {matches:true, addEventListener(type, fn){ if (type === "change") this.resize = fn; }};
+    const {window, storage} = makeDom({compactWorkspace:media, storageSeed:{"schematic.objectExplorerOpen":"1"}});
+    const T = window.__T, doc = window.document;
+    const inspector = doc.getElementById("inspector"), toggle = doc.getElementById("btnInspector");
+    T.selectNode(T.state.nodes[0].id);
+    assert(inspector.hidden && !T.objectExplorerOpen(), "a selection leaves the compact canvas unobstructed");
+    toggle.click();
+    assert(!inspector.hidden && toggle.getAttribute("aria-pressed") === "true");
+    T.setObjectExplorerOpen(true);
+    assert(inspector.hidden && T.objectExplorerOpen(), "compact panels never stack");
+    toggle.click();
+    assert(!inspector.hidden && !T.objectExplorerOpen(), "opening the inspector dismisses the explorer");
+    doc.getElementById("btnCloseInspector").click();
+    assert(inspector.hidden && doc.activeElement === toggle, "closing the inspector returns focus to the toggle");
+    assert.equal(storage.getItem("schematic.objectExplorerOpen"), "1", "compact actions preserve the desktop preference");
+    media.matches = false;
+    media.resize();
+    assert(!inspector.hidden && T.objectExplorerOpen(), "desktop panels return to their previous settings");
+    media.matches = true;
+    media.resize();
+    assert(inspector.hidden && !T.objectExplorerOpen(), "entering compact mode clears both drawers");
+    const concept = T.addNode("concept",80,90);
+    const editor = doc.querySelector(".inline-editor");
+    assert(editor && doc.activeElement === editor && inspector.hidden, "new compact nodes can be named on the canvas");
+    editor.value = "Named on the canvas";
+    editor.dispatchEvent(new window.KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+    assert.equal(concept.title,"Named on the canvas");
+  }
+  /* Desktop preferences survive reload; storage failures degrade gracefully. */
   {
     const { window } = makeDom({ storageSeed: {
       "schematic.inspectorPinned": "0", "schematic.inspectorWidth": "412"
@@ -6106,6 +6298,46 @@ if (process.argv.includes("--api-surface")){
       "new-node title focus reopens a collapsed Basics section");
     assert.strictEqual(doc.activeElement.id, "titleInput",
       "new-node creation focuses the revealed title input");
+  }
+
+  /* The center anchor shares the title hit area: a tap selects; a drag connects. */
+  {
+    const { window } = makeDom();
+    const T = window.__T, doc = window.document, board = doc.getElementById("board");
+    T.importDocText(JSON.stringify({version:1, nextId:3, edges:[], nodes:[
+      {id:"a", type:"concept", x:40, y:40, title:"Source"},
+      {id:"b", type:"concept", x:340, y:40, title:"Target"}
+    ]}));
+    T.setView({x:0, y:0, k:1});
+    const [a,b] = T.state.nodes.map(n => T.nodeRect(n));
+    const centerDown = (id, point, modifiers={}) => firePointer(window,
+      doc.querySelector(`[data-handle="${id}"][data-anchor="mc"]`),
+      "pointerdown", {clientX:point.cx, clientY:point.cy, ...modifiers});
+    const up = (point, modifiers={}) => firePointer(window, board, "pointerup",
+      {clientX:point.cx, clientY:point.cy, ...modifiers});
+    const touch = {pointerType:"touch"};
+    const history = T.undoDepth;
+    centerDown("a", a, touch);
+    firePointer(window, board, "pointermove", {clientX:a.cx+3, clientY:a.cy+1, ...touch});
+    assert(!board.classList.contains("connecting"), "normal tap jitter does not start a link");
+    up(a, touch);
+    sameList(T.selectionIds("node"), ["a"], "tapping the center selects the node");
+    centerDown("a", a); up(a);
+    const editor = doc.querySelector(".inline-editor");
+    assert.strictEqual(editor?.value, "Source", "a second center press edits the title");
+    editor.dispatchEvent(new window.KeyboardEvent("keydown", {key:"Escape", bubbles:true}));
+    centerDown("b", b, {shiftKey:true}); up(b, {shiftKey:true});
+    sameList(T.selectionIds("node"), ["a","b"], "Shift-click adds the node under the center handle");
+    assert.strictEqual(T.undoDepth, history, "selecting and cancelling title edits create no undo steps");
+    centerDown("a", a);
+    firePointer(window, board, "pointermove", {clientX:b.x, clientY:b.cy});
+    assert(board.classList.contains("connecting"), "dragging the center begins a connection");
+    up({cx:b.x,cy:b.cy});
+    const [edge] = T.state.edges;
+    sameList([edge?.from,edge?.fromAnchor,edge?.to,edge?.toAnchor], ["a","mc","b","ml"],
+      "dragging from a center to a perimeter handle preserves both anchor bindings");
+    assert.strictEqual(T.undoDepth, history+1, "the new link adds exactly one undo step");
+    assert.strictEqual(T.state.nodes[0].x, a.x, "a center connection never moves its source");
   }
 
   /* SCH-101 — table titles expose dedicated left/right link anchors */
@@ -7172,10 +7404,20 @@ if (process.argv.includes("--api-surface")){
       "external source authority contributes to effective lock state");
     assert(doc.querySelector("#inspBody [data-organization-lock-guard=true]"),
       "the inspector communicates that ordinary controls are lock-guarded");
+    assert(doc.getElementById("titleInput").disabled, "the browser prevents edits to a locked title");
+    assert(!doc.getElementById("inspectorSectionToggle").disabled, "inspector navigation remains available");
     assert.strictEqual(T.startInlineEditor("node", "front"), undefined,
       "inline editing does not open for effectively locked nodes");
     assert.strictEqual(doc.querySelector(".inline-editor"), null,
       "lock rejection leaves no editable overlay behind");
+    T.setSelection("node", ["back","front"]);
+    T.render();
+    assert(doc.querySelector('#inspector [aria-label="Flowchart shape"]').disabled,
+      "bulk shape changes cannot overwrite a locked member of a mixed selection");
+    assert(doc.querySelector("#inspector button[data-org-control]:not(:disabled)"),
+      "organization controls remain available to manage the lock");
+    T.selectNode("back");
+    assert(!doc.getElementById("titleInput").disabled, "selecting an unlocked node restores its controls");
   }
 
   /* SCH-081 — explorer selection sync, keyboard access, drag/drop semantics, and virtualization. */
@@ -7535,6 +7777,27 @@ if (process.argv.includes("--api-surface")){
     T.refreshSearchIndex(true);
     assert.strictEqual(T.querySearchIndex({text:"secretneedle"}).results.length, 0,
       "sensitive metadata is excluded from the search index");
+
+    const probe = T.metadataCreateProperty({name:"Review visibility",type:"text",appliesTo:["node"]});
+    const probeNode = T.state.nodes.find(node => node.id === "b");
+    assert(T.metadataSetValue(probeNode,probe,"reviewneedle",{render:false}).ok);
+    const search = T.openSearchPanel({reset:true,text:"reviewneedle",property:"metadata"});
+    assert.strictEqual(T.searchResults.length,1,"the value is searchable before the schema change");
+    search.querySelector("#searchReplaceInput").value = "changed";
+    T.previewSearchReplace(false);
+    T.metadataUpdateDefinition("property",probe.id,{sensitive:true});
+    assert.strictEqual(T.querySearchIndex({text:"reviewneedle"}).results.length,0,
+      "marking an indexed property sensitive immediately removes its value from search");
+    assert.strictEqual(T.applySearchReplace(),false,
+      "a preview created before a sensitivity change cannot write the hidden property");
+    assert.strictEqual(T.metadataRawValue(probeNode,probe),"reviewneedle");
+    T.metadataUpdateDefinition("property",probe.id,{sensitive:false,searchable:false});
+    assert.strictEqual(T.querySearchIndex({text:"reviewneedle"}).results.length,0,
+      "a non-searchable property is omitted even when it is not sensitive");
+    T.metadataUpdateDefinition("property",probe.id,{searchable:true,name:"Public review"});
+    assert.strictEqual(T.querySearchIndex({text:"reviewneedle"}).results[0].property,"Public review",
+      "restoring searchability uses the current property name");
+    T.closeSearchPanel();
   }
 
   /* Search performance fixture: 10k objects and 20k relationships. */
@@ -8576,6 +8839,21 @@ if (process.argv.includes("--api-surface")){
       "global search indexes both loaded and inactive page appearances");
     sameList([...new Set(globalResults.map(result=>result.page))].sort(),["Data movement","Legacy map"],
       "global search results identify their page");
+    const onCurrentPage = () => T.querySearchIndex({
+      text:"Payments platform",property:"title",scope:"page"
+    }).results.map(result => result.ownerId);
+    sameList(onCurrentPage(),[payments.id],"Current page search excludes appearances on other pages");
+    T.pagesSwitch(page2.id);
+    T.organizationSetLocked(T.organizationLayers()[0],true);
+    T.pagesSwitch(page1.id);
+    T.refreshSearchIndex(true);
+    T.pagesSwitch(page2.id);
+    sameList(onCurrentPage(),[paymentsAlias.id],"Current page search follows the active page");
+    assert(T.querySearchIndex({text:"Payments platform",scope:"page",property:"title",visibility:"locked"})
+      .results.some(result => result.ownerId === paymentsAlias.id),
+      "opening a page refreshes inherited locks on its previously indexed appearances");
+    T.organizationSetLocked(T.organizationLayers()[0],false);
+    T.pagesSwitch(page1.id);
 
     T.pagesSetDrilldownTarget(payments.id,page2.id);
     assert(doc.querySelector('[data-page-link="legacy-a"]'),
@@ -8684,6 +8962,71 @@ if (process.argv.includes("--api-surface")){
     assert.strictEqual(window.document.documentElement.style.getPropertyValue("--accent"), "#88ccff",
       "dark-mode chrome variables use the dark override");
     assert.strictEqual(T.themeColors().accent, "#88ccff", "canvas theme follows the active mode's override");
+  }
+
+  /* Shape library: the manual input thumbnail and its actual attachment surface agree. */
+  {
+    const { window } = makeDom();
+    const T = window.__T;
+    const n = T.addNode("concept", -300, -200, {shape:"manualInput"});
+    const r = T.nodeRect(n);
+    const path = window.document.querySelector(`[data-node="${n.id}"] [data-node-shape="manualInput"]`);
+    const rise = Number(path.getAttribute("d").match(/^M 0 ([\d.]+) L /)?.[1]);
+    assert(rise > 0 && rise < r.h/2, "manual input has a sloped top and distinct vertical sides");
+    const ref = {x:r.cx,y:r.y - 100};
+    for (const key of ["tc",null]){
+      const anchor = T.nodeAnchor(n,key,ref);
+      closeEnough(anchor.x, r.cx, "manual input top link centers on the shape");
+      closeEnough(anchor.y, r.y+rise/2, "both fixed and automatic links meet the slope");
+    }
+    assert(!T.hitTest({x:r.x+1,y:r.y+1}), "the empty corner above the slope does not accept a link");
+    T.setNodePortsEnabled(n,true);
+    const withPorts = T.nodeRect(n);
+    const ports = T.nodePortPoints(n,withPorts);
+    closeEnough(ports.input.x,withPorts.x,"named input is on the left edge");
+    closeEnough(ports.output.x,withPorts.x+withPorts.w,"named output is on the right edge");
+  }
+
+  /* Native stencil placement accepts one local gesture at the actual drop coordinates. */
+  {
+    const { window } = makeDom();
+    const T = window.__T, doc = window.document, board = doc.querySelector("#board");
+    const values = new Map();
+    const transfer = {
+      get types(){ return [...values.keys()]; },
+      setData:(key,value) => values.set(key,value),
+      getData:key => values.get(key) || ""
+    };
+    const drag = (target,type) => {
+      const event = new window.MouseEvent(type,{bubbles:true,cancelable:true,clientX:75,clientY:120});
+      Object.defineProperty(event,"dataTransfer",{value:transfer});
+      target.dispatchEvent(event);
+      return event;
+    };
+    const count = T.state.nodes.length;
+    const preset = doc.querySelector('#ribbonPanelInsert [data-shape-preview="decision"]');
+    assert(preset.draggable,"one-click ribbon shapes are also draggable");
+    drag(preset,"dragstart");
+    drag(preset,"dragend");
+    assert(!drag(board,"drop").defaultPrevented,"a cancelled or external drop cannot insert a preset");
+    T.setView({x:-15,y:30,k:2});
+    const depth = T.undoDepth;
+    drag(preset,"dragstart");
+    const mime = transfer.types[0];
+    transfer.setData(mime,"unregistered-shape");
+    assert(!drag(board,"drop").defaultPrevented,"a payload that does not match the drag source is ignored");
+    drag(preset,"dragend");
+    drag(preset,"dragstart");
+    assert(drag(board,"dragover").defaultPrevented,"the canvas accepts an active local stencil drag");
+    assert(drag(board,"drop").defaultPrevented,"the valid drop is handled");
+    drag(board,"drop");
+    drag(preset,"dragend");
+    assert.strictEqual(T.state.nodes.length,count+1,"a native drag creates exactly one object");
+    assert.strictEqual(T.undoDepth,depth+1,"a native drop is one undo step");
+    const shape = T.state.nodes.at(-1), rect = T.nodeRect(shape);
+    assert.strictEqual(T.conceptShape(shape),"decision");
+    closeEnough(rect.cx,45,"drop center accounts for pan and zoom");
+    closeEnough(rect.cy,45,"drop center accounts for vertical pan and zoom");
   }
 
   for (const dom of testDoms) dom.window.close();

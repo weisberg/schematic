@@ -57,6 +57,8 @@ const SEARCH_PROPERTY_LABELS = Object.freeze({
 
 let searchOwnerRecords = new Map();
 let searchOwnerSignatures = new Map();
+let searchPageContexts = new Map();
+let searchMetadataSignature = null;
 let searchIndexRecords = [];
 let searchIndexGeneration = 0;
 let searchIndexDirty = true;
@@ -321,7 +323,7 @@ function searchNodeRecords(node, context){
       const labelPath = [root, ...entry.path];
       const definition = root === "properties" && typeof metadataPropertyById === "function"
         ? metadataPropertyById(entry.path[0]) : null;
-      if (definition?.sensitive) continue;
+      if (definition?.sensitive || definition?.searchable === false) continue;
       const label = definition
         ? [definition.name, ...entry.path.slice(1)].join(".") : searchPathLabel(labelPath);
       const unsafe = /(?:^|\.)(?:id|key|formula|reference|source)(?:\.|$)/i.test(label);
@@ -413,7 +415,7 @@ function searchEdgeRecords(edge, context, nodesById){
       const labelPath = [root, ...entry.path];
       const definition = root === "properties" && typeof metadataPropertyById === "function"
         ? metadataPropertyById(entry.path[0]) : null;
-      if (definition?.sensitive) continue;
+      if (definition?.sensitive || definition?.searchable === false) continue;
       const label = definition
         ? [definition.name, ...entry.path.slice(1)].join(".") : searchPathLabel(labelPath);
       const unsafe = /(?:^|\.)(?:id|key|formula|reference|source)(?:\.|$)/i.test(label);
@@ -474,18 +476,25 @@ function searchScopeContextResolver(scope, containers){
 function refreshSearchIndex(force = false){
   const started = performance.now();
   const seen = new Set();
+  const pageContexts = new Map();
   let changed = 0;
 
+  // Labels, visibility and editability depend on the shared schema as well as each owner's data.
+  const metadataSignature = JSON.stringify(state.metadata);
+  if (metadataSignature !== searchMetadataSignature) force = true;
   const scopes = typeof pagesSearchScopes === "function" ? pagesSearchScopes() : [{
     pageId:null,pageName:SEARCH_PAGE_LABEL,nodes:state.nodes,edges:state.edges,
     organization:state.organization
   }];
   for (const scope of scopes){
     const containers = scope.nodes.filter(isStructuralNode);
-    const nodesById = new Map(scope.nodes.map(node => [node.id,node]));
+    const nodesById = new Map();
+    for (const node of scope.nodes) nodesById.set(node.id,node);
     const contextResolver = searchScopeContextResolver(scope,containers);
     const hierarchySignature = JSON.stringify({
       pageId:scope.pageId,
+      pageName:scope.pageName,
+      active:scope.pageId === state.activePageId,
       containers:containers.map(container => ({
         id:container.id,title:container.title,x:container.x,y:container.y,
         w:container.w,h:container.h,collapsed:container.collapsed === true,
@@ -493,23 +502,31 @@ function refreshSearchIndex(force = false){
       })),
       organization:scope.organization
     });
+    // Intern shared context once per page. Each cached owner can compare a reference
+    // instead of copying and comparing the full layer/group hierarchy on every search.
+    const oldPage = searchPageContexts.get(scope.pageId);
+    const page = oldPage?.signature === hierarchySignature ? oldPage : {signature:hierarchySignature};
+    pageContexts.set(scope.pageId,page);
     for (const node of scope.nodes){
       const key = searchOwnerKey("node",node.id);
-      const signature = JSON.stringify(node)+hierarchySignature;
+      const data = JSON.stringify(node);
       seen.add(key);
-      if (!force && searchOwnerSignatures.get(key) === signature) continue;
-      searchOwnerSignatures.set(key,signature);
+      const cached = searchOwnerSignatures.get(key);
+      if (!force && cached?.page === page && cached.data === data) continue;
+      searchOwnerSignatures.set(key,{page,data});
       searchOwnerRecords.set(key,searchNodeRecords(node,contextResolver.resolve(node)));
       changed++;
     }
     for (const edge of scope.edges){
       const key = searchOwnerKey("edge",edge.id);
       const from = nodesById.get(edge.from), to = nodesById.get(edge.to);
-      const signature = JSON.stringify(edge)+(from?.title||"")+"\u0000"+
-        (to?.title||"")+hierarchySignature;
+      const data = JSON.stringify(edge);
+      const fromTitle = from?.title || "", toTitle = to?.title || "";
       seen.add(key);
-      if (!force && searchOwnerSignatures.get(key) === signature) continue;
-      searchOwnerSignatures.set(key,signature);
+      const cached = searchOwnerSignatures.get(key);
+      if (!force && cached?.page === page && cached.data === data &&
+          cached.fromTitle === fromTitle && cached.toTitle === toTitle) continue;
+      searchOwnerSignatures.set(key,{page,data,fromTitle,toTitle});
       contextResolver.resolve(from);
       contextResolver.resolve(to);
       const context=searchEdgeContext(edge,contextResolver.contextById,scope);
@@ -544,7 +561,7 @@ function refreshSearchIndex(force = false){
       changed++;
     }
   }
-  for (const key of [...searchOwnerRecords.keys()]){
+  for (const key of searchOwnerRecords.keys()){
     if (seen.has(key)) continue;
     searchOwnerRecords.delete(key);
     searchOwnerSignatures.delete(key);
@@ -555,6 +572,8 @@ function refreshSearchIndex(force = false){
     searchIndexGeneration++;
   }
   searchIndexDirty = false;
+  searchMetadataSignature = metadataSignature;
+  searchPageContexts = pageContexts;
   searchIndexLastStats = {
     generation:searchIndexGeneration,
     owners:searchOwnerRecords.size,
@@ -670,18 +689,18 @@ function querySearchIndex(rawQuery = {}){
   const results = [];
 
   for (const record of searchIndexRecords){
-    const ownerKey = searchOwnerKey(record.ownerKind, record.ownerId);
-    if (scopedIds && !scopedIds.has(ownerKey)) continue;
-    if (discoveryIds && !discoveryIds.has(ownerKey)) continue;
+    if (query.scope === "page" && record.pageId !== (state.activePageId || null)) continue;
+    if (scopedIds || discoveryIds){
+      const key = searchOwnerKey(record.ownerKind, record.ownerId);
+      if ((scopedIds && !scopedIds.has(key)) || (discoveryIds && !discoveryIds.has(key))) continue;
+    }
     if (query.type !== "all" && record.objectType !== query.type) continue;
     if (query.property !== "all" && record.propertyGroup !== query.property) continue;
     if (query.status !== "all" && record.status !== query.status) continue;
     if (query.relationship !== "all" && record.relationshipType !== query.relationship) continue;
     if (query.visibility === "locked" && !record.locked) continue;
-    const candidateProperty = query.caseSensitive ? record.property : record.property.toLocaleLowerCase();
-    const candidateValue = query.caseSensitive ? record.value : record.value.toLocaleLowerCase();
-    if (propertyName && !candidateProperty.includes(propertyName)) continue;
-    if (propertyValue && !candidateValue.includes(propertyValue)) continue;
+    if (propertyName && !(query.caseSensitive ? record.property : record.property.toLocaleLowerCase()).includes(propertyName)) continue;
+    if (propertyValue && !(query.caseSensitive ? record.value : record.value.toLocaleLowerCase()).includes(propertyValue)) continue;
     const ranges = matcher.ranges(record.value);
     if (query.text && !ranges.length) continue;
     const offCanvas = searchRecordOffCanvas(record, viewport);
@@ -1089,14 +1108,17 @@ function applySearchReplace(){
   const checked = [...searchPanel.querySelectorAll("[data-proposal-index]:checked")]
     .map(input => searchProposal[Number(input.dataset.proposalIndex)])
     .filter(Boolean);
+  // A schema or authority change can invalidate a preview without changing its text.
+  const currentRecords = new Map(querySearchIndex(searchCurrentQuery()).results.map(record => [record.key,record]));
   const valid = [], stale = [];
   for (const change of checked){
-    const current = searchSafeString(searchReadPath(change.record));
-    const owner = change.record.ownerKind === "node"
-      ? nodeById(change.record.ownerId) : edgeById(change.record.ownerId);
-    if (!owner || (typeof organizationObjectLocked === "function"
-      ? organizationObjectLocked(owner) : owner.locked === true) || current !== change.oldValue) stale.push(change);
-    else valid.push(change);
+    const record = currentRecords.get(change.key);
+    const owner = record && (record.ownerKind === "node" ? nodeById(record.ownerId) : edgeById(record.ownerId));
+    if (!owner || !record.replaceable || record.locked || record.sourceAuthority !== "local" ||
+        JSON.stringify(record.path) !== JSON.stringify(change.record.path) ||
+        (typeof organizationObjectLocked === "function" ? organizationObjectLocked(owner) : owner.locked === true) ||
+        searchSafeString(searchReadPath(record)) !== change.oldValue) stale.push(change);
+    else valid.push({...change,record});
   }
   if (!valid.length){
     searchSetError(stale.length

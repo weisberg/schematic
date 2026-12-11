@@ -65,26 +65,35 @@ const CORE_COMMAND_DEFINITIONS = [
     description:"Add a linked concept beside the selected node", action:addChildConcept,
     enabled:commandHasSingleContentNode },
 
-  { id:"addConcept", label:"Concept", paletteLabel:"Add concept", shortcut:"C", description:"Add a concept node",
-    action:() => addNodeAtViewCenter("concept") },
+  { id:"openShapeLibrary", category:"insert", label:"Add shape", paletteLabel:"Add shape…", shortcut:"A",
+    description:"Browse and search shapes, content, and containers", scope:"application",
+    action:({anchor, element, point}) => openShapeLibrary({anchor:anchor || element, point}) },
+  { id:"insertLibraryItem", category:"insert", label:"Insert shape", palette:false,
+    mutatesDocument:true, mutationKind:"model", action:({itemId, point}) => createLibraryItem(itemId, point) },
+  ...SHAPE_LIBRARY_ITEMS.filter(item => item.group === "Shapes" && item.id !== "process")
+    .map(item => ({id:"addShape."+item.id, category:"insert", label:item.label, paletteLabel:"Add "+item.label,
+      description:"Add a "+item.label.toLowerCase()+" shape", mutatesDocument:true, mutationKind:"model",
+      action:({point}) => createLibraryItem(item.id, point)})),
+  { id:"addConcept", label:"Process", paletteLabel:"Add concept", shortcut:"C", description:"Add a rounded process or concept node",
+    action:({point}) => createLibraryItem("process", point) },
   { id:"addText", label:"Text", paletteLabel:"Add plain text", shortcut:"X", description:"Add plain text",
-    action:() => addNodeAtViewCenter("text") },
+    action:({point}) => createLibraryItem("text", point) },
   { id:"addStatus", label:"Status", paletteLabel:"Add status node", shortcut:"S", description:"Add a status node",
-    action:() => addNodeAtViewCenter("status") },
+    action:({point}) => createLibraryItem("status", point) },
   { id:"addNote", label:"Rich note", paletteLabel:"Add rich note", shortcut:"N", description:"Add a rich note",
-    action:() => addNodeAtViewCenter("note") },
+    action:({point}) => createLibraryItem("note", point) },
   { id:"addTable", label:"Table", paletteLabel:"Add table", shortcut:"T", description:"Add a table or entity",
-    action:() => addNodeAtViewCenter("table") },
+    action:({point}) => createLibraryItem("table", point) },
   { id:"addTodo", label:"To-do list", paletteLabel:"Add to-do list", shortcut:"D", description:"Add a to-do list",
-    action:() => addNodeAtViewCenter("todo") },
+    action:({point}) => createLibraryItem("todo", point) },
   { id:"addFrame", label:"Frame", paletteLabel:"Add frame", description:"Add a subject-area frame",
-    action:() => addNodeAtViewCenter("frame") },
+    action:({point}) => createLibraryItem("frame", point) },
   { id:"addHorizontalLane", label:"Horizontal lane", paletteLabel:"Add horizontal swimlane",
     description:"Add a horizontal swimlane",
-    action:() => addSwimlane("horizontal") },
+    action:({point}) => createLibraryItem("horizontalLane", point) },
   { id:"addVerticalLane", label:"Vertical lane", paletteLabel:"Add vertical swimlane",
     description:"Add a vertical swimlane",
-    action:() => addSwimlane("vertical") },
+    action:({point}) => createLibraryItem("verticalLane", point) },
 
   { id:"layoutTree", label:"Tree", description:"Lay out the selected concept tree", action:layoutMindMapTree,
     enabled:commandHasConcepts },
@@ -160,8 +169,8 @@ const CORE_COMMAND_DEFINITIONS = [
     action:() => zoomAtCanvasCenter(view.k * 1.2) },
   { id:"zoomOut", label:"Zoom out", description:"Zoom out around the canvas center",
     action:() => zoomAtCanvasCenter(view.k / 1.2) },
-  { id:"toggleInspector", label:"Inspector", shortcut:"I", description:"Pin or auto-hide the inspector",
-    action:toggleInspector, pressed:() => inspectorPinned },
+  { id:"toggleInspector", label:"Inspector", shortcut:"I", description:"Toggle the inspector (pin or auto-hide on desktop)",
+    action:toggleInspector, pressed:inspectorToggleActive },
   { id:"toggleTheme", label:() => docTheme === "dark" ? "Light theme" : "Dark theme",
     description:"Toggle the light or dark canvas theme", action:toggleTheme,
     pressed:() => docTheme === "dark" },
@@ -223,6 +232,7 @@ const COMMAND_ICON_GLYPHS = Object.freeze({
   undo:"↶", redo:"↷", historyOpen:"◴", historyCheckpoint:"🔖",
   cut:"✂", copy:"⧉", paste:"▣", duplicate:"⧉", delete:"⌫",
   commandPalette:"⌘", shortcuts:"?", addChild:"↳",
+  openShapeLibrary:"＋",
   addConcept:"◆", addText:"T", addStatus:"◐", addNote:"▤", addTable:"▦",
   addTodo:"☑", addFrame:"□", addHorizontalLane:"▤", addVerticalLane:"▥",
   layoutTree:"⑂", layoutSchema:"▦", cleanupGrid:"✦", toggleSnap:"⊞",
@@ -414,7 +424,13 @@ function updateRibbonCommandIcon(element, command){
     icon.setAttribute("aria-hidden", "true");
     element.insertBefore(icon, element.firstChild);
   }
-  icon.textContent = glyph;
+  const preset = element.dataset.shapePreview;
+  if (preset){
+    if (icon.dataset.preview !== preset){
+      icon.replaceChildren(shapeLibraryIcon(preset));
+      icon.dataset.preview = preset;
+    }
+  } else if (icon.textContent !== glyph) icon.textContent = glyph;
 }
 function executeCommand(id, context = {}){
   const command = commandDefinition(id);
@@ -550,7 +566,7 @@ function updateCommandElement(element, command){
   const ariaShortcut = commandAriaShortcut(command);
   if (ariaShortcut) element.setAttribute("aria-keyshortcuts", ariaShortcut);
   else element.removeAttribute("aria-keyshortcuts");
-  element.title = commandTooltip(command);
+  element.title = commandTooltip(command) + (element.dataset.shapePreview ? " · Drag onto canvas to place" : "");
   if (pressed != null) element.setAttribute("aria-pressed", String(pressed));
   else element.removeAttribute("aria-pressed");
   updateRibbonCommandIcon(element, command);
@@ -597,7 +613,7 @@ function commandPaletteItems(){
 function shortcutCatalog(){
   const order = ["open","save","saveAs","undo","redo","copy","cut","paste","duplicate",
     "search","searchNext","searchPrevious","commandPalette","shortcuts",
-    "addConcept","addText","addStatus","addNote","addTable","addTodo",
+    "openShapeLibrary","addConcept","addText","addStatus","addNote","addTable","addTodo",
     "addChild","delete","fit","toggleInspector"];
   const rows = order.map(id => {
     const command = commandDefinition(id);

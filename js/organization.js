@@ -1345,6 +1345,7 @@ function organizationFocusRow(index){
   renderOrganizationExplorer(true);
   requestAnimationFrame(() => tree.querySelector(`[data-organization-index="${organizationFocusedIndex}"]`)?.focus());
 }
+let desktopExplorerOpen = false;
 function objectExplorerOpen(){
   const explorer = document.getElementById("objectExplorer");
   return !!explorer && !explorer.hidden;
@@ -1352,14 +1353,17 @@ function objectExplorerOpen(){
 function setObjectExplorerOpen(open, opts = {}){
   const explorer = document.getElementById("objectExplorer");
   if (!explorer) return false;
+  const hadFocus = explorer.contains(document.activeElement);
+  if (open && compactWorkspace?.matches && compactInspectorOpen) setCompactInspectorOpen(false);
   explorer.hidden = !open;
-  if (RECOVERY && opts.persist !== false){
-    try { localStorage.setItem(ORGANIZATION_PREF_KEY, open ? "1" : "0"); } catch {}
+  if (!compactWorkspace?.matches && opts.persist !== false){
+    desktopExplorerOpen = open;
+    if (RECOVERY) try { localStorage.setItem(ORGANIZATION_PREF_KEY, open ? "1" : "0"); } catch {}
   }
   if (open){
     renderOrganizationExplorer(true);
     if (opts.focus !== false) document.getElementById("objectExplorerFilter")?.focus();
-  }
+  } else if (hadFocus && opts.focus !== false) document.getElementById("board")?.focus();
   if (typeof updateCommandStates === "function") updateCommandStates();
   if (opts.announce !== false) announce(open ? "Object Explorer opened" : "Object Explorer closed");
   return open;
@@ -1395,11 +1399,18 @@ function initializeOrganizationUi(){
       ? commandDefinition(commandElement.dataset.command) : null;
     return !!command && !command.mutatesDocument;
   });
-  let open = false;
   if (RECOVERY){
-    try { open = localStorage.getItem(ORGANIZATION_PREF_KEY) === "1"; } catch {}
+    try { desktopExplorerOpen = localStorage.getItem(ORGANIZATION_PREF_KEY) === "1"; } catch {}
   }
-  setObjectExplorerOpen(open, {persist:false, announce:false, focus:false});
+  const syncWorkspacePanels = () => {
+    const focused = document.activeElement;
+    compactInspectorOpen = false;
+    setObjectExplorerOpen(!compactWorkspace?.matches && desktopExplorerOpen, {persist:false, announce:false, focus:false});
+    updateInspectorVisibility();
+    if (focused?.closest("aside[hidden]")) document.getElementById("board")?.focus();
+  };
+  syncWorkspacePanels();
+  compactWorkspace?.addEventListener("change", syncWorkspacePanels);
   document.getElementById("btnCloseObjectExplorer").addEventListener("click", () => setObjectExplorerOpen(false));
   document.getElementById("btnOrganizationLayer").addEventListener("click", () => createOrganizationLayer());
   document.getElementById("btnOrganizationGroup").addEventListener("click", () => createOrganizationGroupFromSelection());
@@ -1544,20 +1555,17 @@ function renderOrganizationMultiInspector(nodes){
 function applyOrganizationInspectorLockState(){
   const inspector = document.getElementById("inspector");
   if (!inspector) return;
-  const object = singleSelectedNode() || singleSelectedEdge();
-  const locked = !!object && organizationObjectLocked(object);
+  const locked = organizationSelectionLocked();
   inspector.classList.toggle("organization-locked", locked);
+  // Each render builds fresh controls, including their normal disabled states.
+  if (!locked) return;
   for (const control of inspector.querySelectorAll(
     "#inspBody input,#inspBody textarea,#inspBody select,#inspBody button")){
     if (control.closest("[data-org-control]") || control.dataset.orgControl) continue;
-    if (locked){
-      control.setAttribute("aria-disabled", "true");
-      control.dataset.organizationLockGuard = "true";
-      control.title = "Unlock this object or its parent before editing.";
-    } else if (control.dataset.organizationLockGuard === "true"){
-      control.removeAttribute("aria-disabled");
-      delete control.dataset.organizationLockGuard;
-    }
+    control.disabled = true;
+    control.setAttribute("aria-disabled", "true");
+    control.dataset.organizationLockGuard = "true";
+    control.title = "Unlock the selected objects or their parents before editing.";
   }
 }
 function buildOrganizationNodeContext(parent, node, targets){
@@ -1682,25 +1690,5 @@ function initializeOrganizationCommands(){
     ribbon:{tab:"arrange", group:"Organize", priority:"low"}
   });
 }
-
-/* Locked objects remain selectable and inspectable. Capture-phase guards stop
-   property controls; canvas movement is guarded at its mutation entry points. */
-document.addEventListener("beforeinput", event => {
-  if (!event.target.closest || !event.target.closest("#inspector")) return;
-  if (event.target.closest("[data-org-control]")) return;
-  const object = singleSelectedNode() || singleSelectedEdge();
-  if (!object || !organizationObjectLocked(object)) return;
-  event.preventDefault();
-  announce("This object is locked.");
-}, true);
-document.addEventListener("click", event => {
-  const target = event.target.closest && event.target.closest("#inspector button,#inspector select,#inspector input[type=checkbox]");
-  if (!target || target.closest("[data-org-control]")) return;
-  const object = singleSelectedNode() || singleSelectedEdge();
-  if (!object || !organizationObjectLocked(object)) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  announce("This object is locked.");
-}, true);
 
 ensureOrganization();

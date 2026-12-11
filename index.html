@@ -11,9 +11,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Schematic — Mind Map + Data Model Canvas</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1.50.0">
+<link rel="stylesheet" href="styles.css?v=1.51.0">
+<link rel="stylesheet" href="shape-picker.css?v=1.51.0">
 </head>
 <body>
 <noscript>
@@ -22,16 +24,19 @@
 
 <header id="appHeader">
   <div class="ribbon-titlebar">
-    <div class="brand"><b>SCHEMATIC</b><span id="docLabel">untitled.schematic.json</span></div>
+    <div class="brand"><img class="brand-mark" src="favicon.svg" width="26" height="26" alt="">
+      <b>SCHEMATIC</b><span id="docLabel">untitled.schematic.json</span></div>
+    <button id="btnAddShape" class="add-shape-launcher" type="button" data-command="openShapeLibrary"
+            aria-haspopup="dialog" aria-controls="shapeLibrary" aria-expanded="false"><span data-command-label>Add shape</span></button>
     <div class="quick-access" role="toolbar" aria-label="Quick access">
-      <button id="btnSave" class="primary" data-command="save"><span data-command-label>Save</span></button>
+      <button id="btnSave" data-command="save"><span data-command-label>Save</span></button>
       <button id="btnUndo" data-command="undo"><span data-command-label>Undo</span></button>
       <button id="btnRedo" data-command="redo"><span data-command-label>Redo</span></button>
     </div>
     <div class="spacer"></div>
     <div class="quick-access" role="toolbar" aria-label="Canvas controls">
       <button id="btnFit" data-command="fit"><span data-command-label>Fit</span></button>
-      <button id="btnInspector" data-command="toggleInspector" aria-pressed="true"><span data-command-label>Inspector</span></button>
+      <button id="btnInspector" data-command="toggleInspector" aria-controls="inspector" aria-pressed="true"><span data-command-label>Inspector</span></button>
       <button id="btnRibbonToggle" class="ribbon-toggle" type="button" aria-controls="appRibbon"
               aria-expanded="true" aria-label="Hide ribbon" title="Hide ribbon">
         <span class="ribbon-toggle-icon" aria-hidden="true">▴</span>
@@ -43,9 +48,9 @@
   <nav id="appRibbon" class="ribbon" aria-label="Application ribbon">
     <div class="ribbon-tabs" role="tablist" aria-label="Ribbon tabs">
       <button id="ribbonTabHome" role="tab" data-ribbon-tab="home" aria-controls="ribbonPanelHome"
-              aria-selected="true" tabindex="0">Home</button>
+              aria-selected="false" tabindex="-1">Home</button>
       <button id="ribbonTabInsert" role="tab" data-ribbon-tab="insert" aria-controls="ribbonPanelInsert"
-              aria-selected="false" tabindex="-1">Insert</button>
+              aria-selected="true" tabindex="0">Insert</button>
       <button id="btnArrangeMenu" role="tab" data-ribbon-tab="arrange" aria-controls="arrangeMenu"
               aria-selected="false" tabindex="-1">Arrange</button>
       <button id="ribbonTabLayout" role="tab" data-ribbon-tab="layout" aria-controls="ribbonPanelLayout"
@@ -64,7 +69,7 @@
 
     <div class="ribbon-panels" id="ribbonPanels">
       <section class="ribbon-panel" id="ribbonPanelHome" role="tabpanel" data-ribbon-panel="home"
-               aria-labelledby="ribbonTabHome">
+               aria-labelledby="ribbonTabHome" hidden>
         <div class="ribbon-group" aria-label="File">
           <span class="ribbon-group-label">File</span>
           <div class="ribbon-command-grid">
@@ -114,39 +119,32 @@
       </section>
 
       <section class="ribbon-panel" id="ribbonPanelInsert" role="tabpanel" data-ribbon-panel="insert"
-               aria-labelledby="ribbonTabInsert" hidden>
-        <div class="ribbon-group" aria-label="Ideas and content">
-          <span class="ribbon-group-label">Ideas and content</span>
+               aria-labelledby="ribbonTabInsert">
+        <div class="ribbon-group shape-strip" aria-label="Common shapes">
+          <button id="btnAddConcept" data-command="addConcept" data-shape-preview="process"><span data-command-label>Process</span></button>
+          <button data-command="addShape.decision" data-shape-preview="decision"><span data-command-label>Decision</span></button>
+          <button data-command="addShape.terminator" data-shape-preview="terminator"><span data-command-label>Start / end</span></button>
+          <button data-command="addShape.document" data-shape-preview="document"><span data-command-label>Document</span></button>
+          <button data-command="addShape.circle" data-shape-preview="circle"><span data-command-label>Circle</span></button>
+        </div>
+        <div class="ribbon-group" aria-label="Content">
+          <span class="ribbon-group-label">Content</span>
           <div class="ribbon-command-grid">
-            <button id="btnAddConcept" class="primary" data-command="addConcept"><span data-command-label>Concept</span></button>
-            <button id="btnAddText" data-command="addText"><span data-command-label>Text</span></button>
-            <button id="btnAddStatus" data-command="addStatus"><span data-command-label>Status</span></button>
-            <button id="btnAddNote" data-command="addNote"><span data-command-label>Rich note</span></button>
+            <button id="btnAddText" data-command="addText" data-shape-preview="text"><span data-command-label>Text</span></button>
+            <button id="btnAddNote" data-command="addNote" data-shape-preview="note"><span data-command-label>Rich note</span></button>
+            <button id="btnAddTable" data-command="addTable" data-shape-preview="table"><span data-command-label>Table</span></button>
+            <button id="btnAddTodo" data-command="addTodo" data-shape-preview="todo"><span data-command-label>To-do list</span></button>
+            <button id="btnAddStatus" data-command="addStatus" data-shape-preview="status"><span data-command-label>Status</span></button>
           </div>
         </div>
-        <div class="ribbon-group" aria-label="Data and work">
-          <span class="ribbon-group-label">Data and work</span>
-          <div class="ribbon-command-grid">
-            <button id="btnAddTable" data-command="addTable"><span data-command-label>Table</span></button>
-            <button id="btnAddTodo" data-command="addTodo"><span data-command-label>To-do list</span></button>
-          </div>
-        </div>
-        <div class="ribbon-group ribbon-low-priority" aria-label="Containers">
+        <div class="ribbon-group" aria-label="Containers">
           <span class="ribbon-group-label">Containers</span>
           <div class="ribbon-command-grid">
-            <button id="btnAddFrame" data-command="addFrame"><span data-command-label>Frame</span></button>
-            <button id="btnAddHorizontalLane" data-command="addHorizontalLane"><span data-command-label>Horizontal lane</span></button>
-            <button id="btnAddVerticalLane" data-command="addVerticalLane"><span data-command-label>Vertical lane</span></button>
+            <button id="btnAddFrame" data-command="addFrame" data-shape-preview="frame"><span data-command-label>Frame</span></button>
+            <button id="btnAddHorizontalLane" data-command="addHorizontalLane" data-shape-preview="horizontalLane"><span data-command-label>Horizontal lane</span></button>
+            <button id="btnAddVerticalLane" data-command="addVerticalLane" data-shape-preview="verticalLane"><span data-command-label>Vertical lane</span></button>
           </div>
         </div>
-        <details class="ribbon-overflow">
-          <summary aria-label="More Insert commands">More</summary>
-          <div class="ribbon-overflow-panel">
-            <button data-command="addFrame"><span data-command-label>Frame</span></button>
-            <button data-command="addHorizontalLane"><span data-command-label>Horizontal lane</span></button>
-            <button data-command="addVerticalLane"><span data-command-label>Vertical lane</span></button>
-          </div>
-        </details>
       </section>
 
       <section class="ribbon-panel" id="arrangeMenu" role="tabpanel" data-ribbon-panel="arrange"
@@ -294,6 +292,8 @@
             <button data-command="toggleTheme"><span data-command-label>Dark theme</span></button>
             <button data-command="pageNew"><span data-command-label>New page</span></button>
             <button data-command="pageManager"><span data-command-label>Manage pages</span></button>
+            <button data-command="pageBack"><span data-command-label>Back</span></button>
+            <button data-command="pageForward"><span data-command-label>Forward</span></button>
           </div>
         </details>
       </section>
@@ -373,13 +373,14 @@
   <div id="canvasWrap">
     <svg id="board" xmlns="http://www.w3.org/2000/svg" tabindex="0" role="application" aria-label="Schematic canvas"></svg>
   </div>
-  <aside id="inspector">
+  <aside id="inspector" aria-label="Inspector">
     <div id="inspectorResizer" class="inspector-resizer" role="separator" tabindex="0"
          aria-label="Resize inspector" aria-orientation="vertical" aria-valuemin="280"
          aria-valuemax="520" aria-valuenow="340" title="Drag to resize · double-click to reset"></div>
     <div class="head">
       <h2 id="inspTitle">Inspector</h2>
       <button id="inspectorSectionToggle" class="inspector-section-toggle" type="button" hidden>Collapse all</button>
+      <button id="btnCloseInspector" type="button" aria-label="Close inspector" title="Close inspector">×</button>
     </div>
     <div class="body" id="inspBody"></div>
   </aside>
@@ -644,28 +645,31 @@
   </div>
 </div>
 
-<script src="js/core.js?v=1.50.0"></script>
-<script src="js/icon-catalog.js?v=1.50.0"></script>
-<script src="js/geometry.js?v=1.50.0"></script>
-<script src="js/render.js?v=1.50.0"></script>
-<script src="js/routing.js?v=1.50.0"></script>
-<script src="js/model.js?v=1.50.0"></script>
-<script src="js/interactions.js?v=1.50.0"></script>
-<script src="js/inspector.js?v=1.50.0"></script>
-<script src="js/io.js?v=1.50.0"></script>
-<script src="js/search.js?v=1.50.0"></script>
-<script src="js/organization.js?v=1.50.0"></script>
-<script src="js/metadata.js?v=1.50.0"></script>
-<script src="js/style-system.js?v=1.50.0"></script>
-<script src="js/pages.js?v=1.50.0"></script>
-<script src="js/conditional-formatting.js?v=1.50.0"></script>
-<script src="js/editing.js?v=1.50.0"></script>
-<script src="js/history.js?v=1.50.0"></script>
-<script src="js/commands.js?v=1.50.0"></script>
-<script src="js/context-menu.js?v=1.50.0"></script>
-<script src="js/starter-document.js?v=1.50.0"></script>
-<script src="js/debug-api.js?v=1.50.0"></script>
-<script src="js/runtime.js?v=1.50.0"></script>
-<script src="js/bootstrap.js?v=1.50.0"></script>
+<script src="js/core.js?v=1.51.0"></script>
+<script src="js/icon-catalog.js?v=1.51.0"></script>
+<script src="js/geometry.js?v=1.51.0"></script>
+<script src="js/render.js?v=1.51.0"></script>
+<script src="js/routing.js?v=1.51.0"></script>
+<script src="js/model.js?v=1.51.0"></script>
+<script src="js/shape-catalog.js?v=1.51.0"></script>
+<script src="js/interactions.js?v=1.51.0"></script>
+<script src="js/inspector.js?v=1.51.0"></script>
+<script src="js/io.js?v=1.51.0"></script>
+<script src="js/search.js?v=1.51.0"></script>
+<script src="js/organization.js?v=1.51.0"></script>
+<script src="js/metadata.js?v=1.51.0"></script>
+<script src="js/style-system.js?v=1.51.0"></script>
+<script src="js/pages.js?v=1.51.0"></script>
+<script src="js/conditional-formatting.js?v=1.51.0"></script>
+<script src="js/editing.js?v=1.51.0"></script>
+<script src="js/history.js?v=1.51.0"></script>
+<script src="js/shape-picker.js?v=1.51.0"></script>
+<script src="js/shape-placement.js?v=1.51.0"></script>
+<script src="js/commands.js?v=1.51.0"></script>
+<script src="js/context-menu.js?v=1.51.0"></script>
+<script src="js/starter-document.js?v=1.51.0"></script>
+<script src="js/debug-api.js?v=1.51.0"></script>
+<script src="js/runtime.js?v=1.51.0"></script>
+<script src="js/bootstrap.js?v=1.51.0"></script>
 </body>
 </html>
